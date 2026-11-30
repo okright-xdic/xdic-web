@@ -18887,6 +18887,31 @@ export async function POST(request: Request) {
         referenceWords: [],
       });
     }
+    // XDIC-C8F3F-SCREENING-PRESENT-SHORT-SLOT-SAFE-EN-BEGIN
+    if (typeof q === 'string') {
+      const xdicShortEnInput = q.trim();
+      const statement = /^(the applicants?) (is|are) (not )?required to be screened (today|this week)\.?$/i.exec(xdicShortEnInput);
+      const question = /^(is|are) (the applicants?) (not )?required to be screened (today|this week)\?$/i.exec(xdicShortEnInput);
+      const match = statement || question;
+      if (match) {
+        const subject = (statement ? match[1] : match[2]).toLowerCase();
+        const be = (statement ? match[2] : match[1]).toLowerCase();
+        const plural = subject === 'the applicants';
+        if (be === (plural ? 'are' : 'is')) {
+          const target = (plural ? '그 지원자들은' : '그 지원자는') + ' ' +
+            (match[4].toLowerCase() === 'today' ? '오늘' : '이번 주에') + ' ' +
+            (match[3] ? '심사를 받을 필요가 없어요' : '심사를 받아야 해요') + (question ? '?' : '');
+          const referenceWords = [
+            { source: 'applicant', selected: '지원자', candidates: ['지원자'], slot: 'N', confidence: 1 },
+            { source: 'be screened', selected: '심사받다', candidates: ['심사받다'], slot: 'V', confidence: 1 },
+            { source: 'be required', selected: '요구되다', candidates: ['요구되다'], slot: 'V', confidence: 1 }
+          ];
+          return NextResponse.json({ ok: true, best: { source_text: originalText, target_text: target, isReference: false, analysis: [], referenceWords, engine: 'xdic-c8f3f-short-required-screening-en-ko' }, referenceWords });
+        }
+      }
+    }
+    // XDIC-C8F3F-SCREENING-PRESENT-SHORT-SLOT-SAFE-EN-END
+
 
 
 

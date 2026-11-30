@@ -130873,6 +130873,30 @@ export async function POST(request: Request) {
     if (!originalText.trim()) {
         return NextResponse.json({ ok: false, error: '검색어가 없습니다.' });
     }
+    // XDIC-C8F3F-SCREENING-PRESENT-SHORT-SLOT-SAFE-KO-BEGIN
+    if (typeof originalText === 'string') {
+      const xdicShortKo = /^그 지원자(는|들은) (오늘|이번 주에) (심사를 받아야 해요|심사를 받을 필요가 없어요)([.?]?)$/u.exec(originalText.trim());
+      if (xdicShortKo) {
+        const plural = xdicShortKo[1] === '들은';
+        const question = xdicShortKo[4] === '?';
+        const negative = xdicShortKo[3] === '심사를 받을 필요가 없어요';
+        const subject = plural ? 'The applicants' : 'The applicant';
+        const be = plural ? 'are' : 'is';
+        const time = xdicShortKo[2] === '오늘' ? 'today' : 'this week';
+        const predicate = (negative ? 'not ' : '') + 'required to be screened';
+        const target = question
+          ? (plural ? 'Are the applicants' : 'Is the applicant') + ' ' + predicate + ' ' + time + '?'
+          : subject + ' ' + be + ' ' + predicate + ' ' + time + '.';
+        const referenceWords = [
+          { source: '지원자', selected: 'applicant', candidates: ['applicant'], slot: 'N', confidence: 1 },
+          { source: '심사받다', selected: 'be screened', candidates: ['be screened'], slot: 'V', confidence: 1 },
+          { source: '요구되다', selected: 'be required', candidates: ['be required'], slot: 'V', confidence: 1 }
+        ];
+        return NextResponse.json({ ok: true, best: { source_text: originalText, target_text: target, isReference: false, analysis: [], referenceWords, engine: 'xdic-c8f3f-short-required-screening-ko-en' }, referenceWords });
+      }
+    }
+    // XDIC-C8F3F-SCREENING-PRESENT-SHORT-SLOT-SAFE-KO-END
+
 
     // =================================================================
     // ☆ TwoPro v13.12-safe: PHRASES 공통 응답 함수 선언 순서 보정
