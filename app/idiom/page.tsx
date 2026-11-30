@@ -6,7 +6,10 @@ import IdiomClient from './IdiomClient';
 export const dynamic = 'force-dynamic';
 
 export default async function IdiomPage() {
-  const supabase = createServerComponentClient({ cookies });
+  const xdicNext16CookieStore = await cookies();
+  const supabase = createServerComponentClient({
+    cookies: (() => xdicNext16CookieStore) as unknown as typeof cookies,
+  });
 
   const { data, error } = await supabase
     .from('idioms')

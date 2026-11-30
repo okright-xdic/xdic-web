@@ -49,15 +49,18 @@ export default function AdMobNativeBanner() {
 
         const appInfo = await nativeApp.getInfo();
 
-        const isDebugApp =
-          appInfo.id === 'com.xdic.app.debug';
+        const isTestApp =
+          appInfo.id === 'com.xdic.app.debug' ||
+          appInfo.id === 'com.xdic.app.r8integration';
+
+        if (!isTestApp && appInfo.id !== 'com.xdic.app') return;
 
         await AdMob.initialize();
 
         if (disposed) return;
 
         const options: BannerAdOptions = {
-          adId: isDebugApp
+          adId: isTestApp
             ? GOOGLE_TEST_BANNER_ID
             : XDIC_REAL_BANNER_ID,
 
@@ -65,8 +68,8 @@ export default function AdMobNativeBanner() {
           position: BannerAdPosition.BOTTOM_CENTER,
           margin: 0,
 
-          // Debug 앱에서만 Google 테스트 광고 사용
-          isTesting: isDebugApp,
+          // Debug and integration test apps use Google demo ads
+          isTesting: isTestApp,
         };
 
         await AdMob.showBanner(options);

@@ -318,16 +318,20 @@ const getExactQueries = (word: string) => {
 };
 
 export default async function WebSearchPage({
-  searchParams,
+  searchParams: xdicSearchParamsPromise,
 }: {
-  searchParams: { q?: string };
+  searchParams: Promise<{ q?: string }>;
 }) {
+  const searchParams = await xdicSearchParamsPromise;
   const query = (searchParams.q || '').toString();
   const cleanQuery = query.trim();
   const noSpaceLen = cleanQuery.replace(/\s+/g, '').length;
   const noSpaceQuery = cleanQuery.replace(/\s+/g, '');
 
-  const supabase = createServerComponentClient({ cookies });
+  const xdicNext16CookieStore = await cookies();
+  const supabase = createServerComponentClient({
+    cookies: (() => xdicNext16CookieStore) as unknown as typeof cookies,
+  });
 
   try {
     await supabase.auth.getSession();

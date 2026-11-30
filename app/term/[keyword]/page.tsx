@@ -4,7 +4,7 @@ import { createServerComponentClient } from '@supabase/auth-helpers-nextjs';
 import SearchPage from '@/components/SearchPage';
 
 type Props = {
-  params: { keyword: string };
+  params: Promise<{ keyword: string }>;
 };
 
 // 🌟 [핵심 수술] SearchInput과 동일한 검색어 보정 마법! (단일 단어 2글자 이상이면 뒤에 공백 추가)
@@ -17,7 +17,8 @@ const normalizeQuery = (rawQuery: string) => {
 };
 
 // 구글 봇이 긁어갈 자동 간판(SEO) - 에러 없는 깔끔한 URL!
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params: xdicParamsPromise }: Props): Promise<Metadata> {
+  const params = await xdicParamsPromise;
   const keyword = decodeURIComponent(params.keyword);
 
   return {
@@ -45,9 +46,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function TermPage({ params }: Props) {
+export default async function TermPage({ params: xdicParamsPromise }: Props) {
+  const params = await xdicParamsPromise;
   const originalKeyword = decodeURIComponent(params.keyword);
-  const supabase = createServerComponentClient({ cookies });
+  const xdicNext16CookieStore = await cookies();
+  const supabase = createServerComponentClient({
+    cookies: (() => xdicNext16CookieStore) as unknown as typeof cookies,
+  });
   
   let safeResults: any[] = [];
   const seenIds = new Set(); // 중복 데이터 방지용 거름망

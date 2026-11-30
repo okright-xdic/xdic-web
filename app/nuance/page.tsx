@@ -6,7 +6,10 @@ import NuanceClient from './NuanceClient';
 export const dynamic = 'force-dynamic';
 
 export default async function NuancePage() {
-  const supabase = createServerComponentClient({ cookies });
+  const xdicNext16CookieStore = await cookies();
+  const supabase = createServerComponentClient({
+    cookies: (() => xdicNext16CookieStore) as unknown as typeof cookies,
+  });
 
   const { data, error } = await supabase
     .from('nuances')

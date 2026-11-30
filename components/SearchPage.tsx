@@ -3,9 +3,10 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { getXdicAppLifecycle } from '../lib/xdic-app-lifecycle';
 import { SpeechRecognition } from '@capgo/capacitor-speech-recognition';
-import { TextToSpeech } from '@capacitor-community/text-to-speech';
+import { TextToSpeech } from '@/lib/xdic-native-tts';
 import SearchInput from '@/components/SearchInput';
 import XdicKo290EnAllMatches from '@/components/XdicKo290EnAllMatches';
 import { useXdicCoreExpressions, XdicCoreExpressionPanel } from '@/components/XdicCoreExpressionPanel';
@@ -38,7 +39,7 @@ interface XdicAppLifecyclePlugin {
 }
 
 const XdicNativeAppLifecycle =
-  registerPlugin<XdicAppLifecyclePlugin>('App');
+  getXdicAppLifecycle<XdicAppLifecyclePlugin>();
 
 interface TranslationReferenceWord {
   source: string;

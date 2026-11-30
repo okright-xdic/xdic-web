@@ -24,10 +24,11 @@ function xdicPerfWriteToFileV2(marker: string, payload: string): void {
 }
 
 export async function generateMetadata({
-  searchParams,
+  searchParams: xdicSearchParamsPromise,
 }: {
-  searchParams: { q?: string; app?: string };
+  searchParams: Promise<{ q?: string; app?: string }>;
 }): Promise<Metadata> {
+  const searchParams = await xdicSearchParamsPromise;
   const query = (searchParams.q || '').toString().trim();
 
   if (query) {
@@ -1190,7 +1191,8 @@ const twoProBuildDbShadowAnchorsV2 = (
     .slice(0, 4);
 };
 
-export default async function Page({ searchParams }: { searchParams: { q?: string; app?: string }; }) {
+export default async function Page({ searchParams: xdicSearchParamsPromise }: { searchParams: Promise<{ q?: string; app?: string }>; }) {
+  const searchParams = await xdicSearchParamsPromise;
   const query = (searchParams.q || '').toString();
   const cleanQuery = query.trim();
   const noSpaceLen = cleanQuery.replace(/\s+/g, '').length;
@@ -1202,7 +1204,10 @@ export default async function Page({ searchParams }: { searchParams: { q?: strin
 const isSentenceSearch =
   isSentenceLikeQuery(cleanQuery);
 
-  const supabase = createServerComponentClient({ cookies });
+  const xdicNext16CookieStore = await cookies();
+  const supabase = createServerComponentClient({
+    cookies: (() => xdicNext16CookieStore) as unknown as typeof cookies,
+  });
 
   // XDIC_PERF_STAGE_SHADOW_V1: read-only timing. Does not alter searches or results.
   const xdicPerfStartedV1 = Date.now();

@@ -10,7 +10,7 @@ import Footer from '@/components/Footer';
 import AdSensePlaceholder from '@/components/ads/AdSensePlaceholder';
 import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
 import { Capacitor } from '@capacitor/core';
-import { TextToSpeech } from '@capacitor-community/text-to-speech';
+import { TextToSpeech } from '@/lib/xdic-native-tts';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 // 🌟 'todays' 카테고리가 새롭게 추가되었습니다!

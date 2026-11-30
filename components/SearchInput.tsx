@@ -2,7 +2,8 @@
 
 import React, { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { getXdicAppLifecycle } from '../lib/xdic-app-lifecycle';
 import { SpeechRecognition } from '@capgo/capacitor-speech-recognition';
 import { createClientComponentClient } from '@supabase/auth-helpers-nextjs'; 
 
@@ -35,7 +36,7 @@ interface XdicAppLifecyclePlugin {
 // @capacitor/app이 native 프로젝트에 등록되어 있으면 사용하고,
 // 없으면 visibilitychange/pagehide 방어만 사용합니다.
 const XdicNativeAppLifecycle =
-  registerPlugin<XdicAppLifecyclePlugin>('App');
+  getXdicAppLifecycle<XdicAppLifecyclePlugin>();
 
 // 🌟 [수프로 마스터] 검색엔진용 Normalize 사전 (종결 표현 전용 자동 복원 엔진)
 const expandKoreanAbbreviations = (text: string) => {

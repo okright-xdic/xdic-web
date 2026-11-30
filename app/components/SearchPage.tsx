@@ -5,7 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { SpeechRecognition } from '@capgo/capacitor-speech-recognition';
-import { TextToSpeech } from '@capacitor-community/text-to-speech';
+import { TextToSpeech } from '@/lib/xdic-native-tts';
 import SearchInput from '@/components/SearchInput';
 import Footer from '@/components/Footer';
 import PopularKeywords from '@/components/PopularKeywords'; 

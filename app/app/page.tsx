@@ -320,13 +320,17 @@ const extractKeywords = (query: string): string[] => {
     });
 };
 
-export default async function Page({ searchParams }: { searchParams: { q?: string; app?: string }; }) {
+export default async function Page({ searchParams: xdicSearchParamsPromise }: { searchParams: Promise<{ q?: string; app?: string }>; }) {
+  const searchParams = await xdicSearchParamsPromise;
   const query = (searchParams.q || '').toString();
   const cleanQuery = query.trim();
   const noSpaceLen = cleanQuery.replace(/\s+/g, '').length;
   const noSpaceQuery = cleanQuery.replace(/\s+/g, '');
 
-  const supabase = createServerComponentClient({ cookies });
+  const xdicNext16CookieStore = await cookies();
+  const supabase = createServerComponentClient({
+    cookies: (() => xdicNext16CookieStore) as unknown as typeof cookies,
+  });
 
   // XDIC_PERF_STAGE_SHADOW_V1: read-only timing. Does not alter searches or results.
   const xdicPerfStartedV1 = Date.now();

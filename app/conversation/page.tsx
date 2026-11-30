@@ -7,7 +7,10 @@ import ConversationClient from './ConversationClient';
 export const dynamic = 'force-dynamic';
 
 export default async function ConversationPage() {
-  const supabase = createServerComponentClient({ cookies });
+  const xdicNext16CookieStore = await cookies();
+  const supabase = createServerComponentClient({
+    cookies: (() => xdicNext16CookieStore) as unknown as typeof cookies,
+  });
 
   const { data, error } = await supabase
     .from('conversation_lines')
