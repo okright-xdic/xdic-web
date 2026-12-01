@@ -4,9 +4,10 @@
 type NativeTts =
     (typeof import('@capacitor-community/text-to-speech'))['TextToSpeech'];
 
-let pending: Promise<NativeTts> | undefined;
+type NativeTtsBox = { plugin: NativeTts };
+let pending: Promise<NativeTtsBox> | undefined;
 
-function loadNativeTts(): Promise<NativeTts> {
+function loadNativeTts(): Promise<NativeTtsBox> {
 
     if (typeof window === 'undefined') {
         return Promise.reject(
@@ -17,7 +18,7 @@ function loadNativeTts(): Promise<NativeTts> {
     if (!pending) {
 
         pending = import('@capacitor-community/text-to-speech')
-            .then(module => module.TextToSpeech)
+            .then(module => ({ plugin: module.TextToSpeech }))
             .catch(error => {
                 pending = undefined;
                 throw error;
@@ -30,22 +31,22 @@ function loadNativeTts(): Promise<NativeTts> {
 export const TextToSpeech = {
 
     async isLanguageSupported(...args: Parameters<NativeTts['isLanguageSupported']>) {
-        const plugin = await loadNativeTts();
+        const { plugin } = await loadNativeTts();
         return plugin.isLanguageSupported(...args);
     },
 
     async openInstall(...args: Parameters<NativeTts['openInstall']>) {
-        const plugin = await loadNativeTts();
+        const { plugin } = await loadNativeTts();
         return plugin.openInstall(...args);
     },
 
     async speak(...args: Parameters<NativeTts['speak']>) {
-        const plugin = await loadNativeTts();
+        const { plugin } = await loadNativeTts();
         return plugin.speak(...args);
     },
 
     async stop(...args: Parameters<NativeTts['stop']>) {
-        const plugin = await loadNativeTts();
+        const { plugin } = await loadNativeTts();
         return plugin.stop(...args);
     }
 
