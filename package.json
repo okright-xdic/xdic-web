@@ -32,7 +32,8 @@
     "react-dom": "19.3.1",
     "recharts": "^3.7.0",
     "sanitize-html": "2.18.2",
-    "utf-8-validate": "^6.0.6"
+    "utf-8-validate": "^6.0.6",
+    "react-is": "19.2.4"
   },
   "devDependencies": {
     "@types/dompurify": "^3.0.5",
@@ -48,5 +49,10 @@
   },
   "engines": {
     "node": "22.x"
+  },
+  "overrides": {
+    "@capacitor/cli": {
+      "tar": "8.0.5"
+    }
   }
 }
