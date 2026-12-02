@@ -6359,6 +6359,11 @@ const hasXdicInsight =
           ) : displayIsApp ? (
             <div className="mt-4 animate-in fade-in duration-500">
               {renderConversationPreview()}
+              {mounted && (
+                <div className="mt-4 mb-2">
+                  <NuanceWidget />
+                </div>
+              )}
             </div>
           ) : null}
         </div>
