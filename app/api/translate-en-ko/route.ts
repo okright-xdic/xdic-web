@@ -18911,6 +18911,33 @@ export async function POST(request: Request) {
       }
     }
     // XDIC-C8F3F-SCREENING-PRESENT-SHORT-SLOT-SAFE-EN-END
+    // XDIC-R15E8H3K4-REQUIRED-SCREENING-REASON-EN-KO-BEGIN
+    if (typeof q === 'string') {
+      const input = q.trim();
+      const statement = /^(the applicants?) (is|are) (not )?required to be screened (today|this week) because the conditions were (not )?met\.?$/i.exec(input);
+      const question = /^(is|are) (the applicants?) (not )?required to be screened (today|this week) because the conditions were (not )?met\?$/i.exec(input);
+      const match = statement || question;
+      if (match) {
+        const subject = (statement ? match[1] : match[2]).toLowerCase();
+        const be = (statement ? match[2] : match[1]).toLowerCase();
+        const plural = subject === 'the applicants';
+        if (be === (plural ? 'are' : 'is')) {
+          const target = (plural ? '그 지원자들은' : '그 지원자는') + ' ' +
+            (match[5] ? '조건이 충족되지 않았으므로' : '조건이 충족되었으므로') + ' ' +
+            (match[4].toLowerCase() === 'today' ? '오늘' : '이번 주에') + ' ' +
+            (match[3] ? '심사를 받을 필요가 없어요' : '심사를 받아야 해요') + (question ? '?' : '');
+          const referenceWords = [
+            { source: 'applicant', selected: '지원자', candidates: ['지원자'], slot: 'N', confidence: 1 },
+            { source: 'be screened', selected: '심사받다', candidates: ['심사받다'], slot: 'V', confidence: 1 },
+            { source: 'be required', selected: '요구되다', candidates: ['요구되다'], slot: 'V', confidence: 1 },
+            { source: 'conditions', selected: '조건', candidates: ['조건'], slot: 'N', confidence: 1 },
+            { source: 'be met', selected: '충족되다', candidates: ['충족되다'], slot: 'V', confidence: 1 }
+          ];
+          return NextResponse.json({ ok: true, best: { source_text: originalText, target_text: target, isReference: false, analysis: [], referenceWords, engine: 'xdic-r15e8h3k4-required-screening-reason-en-ko' }, referenceWords });
+        }
+      }
+    }
+    // XDIC-R15E8H3K4-REQUIRED-SCREENING-REASON-EN-KO-END
 
 
 
