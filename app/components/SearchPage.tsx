@@ -4571,9 +4571,12 @@ const r35DictionaryInputRows = React.useMemo(() => {
   return added.length ? [...results, ...added] : results;
 }, [results, query, isSentenceSearch, r35SupplementalDictionaryRows]);
 const r35DictionaryDisplayResults = React.useMemo(() => {
+  const basicEnglishFirst =
+    !isSentenceSearch &&
+    /^[A-Za-z]{3,25}$/.test(String(query || '').trim());
   const categoryCount: Record<number, number> = {};
 
-  return r35DictionaryInputRows.filter((item) => {
+  const visible = r35DictionaryInputRows.filter((item) => {
     const catId =
       item.category_id !== null &&
       item.category_id !== undefined
@@ -4590,9 +4593,45 @@ const r35DictionaryDisplayResults = React.useMemo(() => {
       (categoryCount[catId] || 0) + 1;
 
     // 각 표시 카테고리에서 최대 5개
-    return categoryCount[catId] <= 5;
+    return basicEnglishFirst || categoryCount[catId] <= 5;
   });
-}, [r35DictionaryInputRows]);
+  // XDIC_DEPLOY02IR1_BASIC_FIRST_BEGIN
+  // Preserve the legacy display for all other query types.
+  if (!basicEnglishFirst) return visible;
+
+  const categoryOrder = (row: any): number => {
+    const cat = Number(row.category_id ?? 12);
+    return Number.isInteger(cat) && cat >= 1 && cat <= 12
+      ? cat : 13;
+  };
+
+  const originalOrder = (row: any): number => {
+    return typeof row.source_order === 'number' &&
+      Number.isFinite(row.source_order)
+      ? row.source_order : Infinity;
+  };
+
+  return visible.slice().sort((a, b) => {
+    // Basic English first, then professional categories.
+    const ca = categoryOrder(a);
+    const cb = categoryOrder(b);
+
+    if (ca !== cb) return ca - cb;
+
+    // Preserve source order within each category.
+    const oa = originalOrder(a);
+    const ob = originalOrder(b);
+
+    if (oa !== ob) return oa < ob ? -1 : 1;
+
+    // Stable deterministic tie-breaker.
+    const ia = String(a.id);
+    const ib = String(b.id);
+
+    return ia < ib ? -1 : ia > ib ? 1 : 0;
+  });
+  // XDIC_DEPLOY02IR1_BASIC_FIRST_END
+}, [r35DictionaryInputRows, query, isSentenceSearch]);
 
 
 // ================================================================

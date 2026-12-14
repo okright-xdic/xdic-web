@@ -1864,6 +1864,199 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
       return queryBuilder;
     }
 
+// XDIC_DEPLOY02IR1_RPC_BEGIN
+    const fetchPrimaryExactPhraseD02IR1 = async (
+      qStr: string,
+      isExactPriority: boolean = false
+    ) => {
+      if (
+        !isStableEnglishSingleWord ||
+        isSentenceSearch ||
+        !isExactPriority ||
+        qStr !== safeExactQuery ||
+        !/^[A-Za-z]{3,25}$/.test(qStr)
+      ) {
+        return fetchExactPhrase(qStr, isExactPriority);
+      }
+
+      const caps = [10,20,30,20,10,10,10,10];
+
+      const compareNullable = (a: any, b: any): number => {
+        if (a === b) return 0;
+        if (a === null) return 1;
+        if (b === null) return -1;
+        return a < b ? -1 : 1;
+      };
+
+      const compareRows = (a: any, b: any): number =>
+        compareNullable(a.category_id, b.category_id) ||
+        compareNullable(a.source_order, b.source_order) ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+      const validateBranch = (
+        rows: any,
+        cap: number,
+        supplemental: boolean
+      ): boolean => {
+
+        if (!Array.isArray(rows) || rows.length > cap) {
+          return false;
+        }
+
+        const seen = new Set<string>();
+        let previous: any = null;
+
+        for (const row of rows) {
+          if (
+            !row ||
+            typeof row.id !== 'string' ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(row.id) ||
+            typeof row.line_text !== 'string' ||
+            !row.line_text.trim() ||
+            !(row.category_id === null ||
+              (Number.isInteger(row.category_id) &&
+               row.category_id >= 0 &&
+               row.category_id <= 12)) ||
+            !(row.source_order === null ||
+              Number.isInteger(row.source_order)) ||
+            seen.has(row.id)
+          ) return false;
+
+          if (supplemental && row.category_id === 0) {
+            return false;
+          }
+
+          if (previous && compareRows(previous, row) > 0) {
+            return false;
+          }
+
+          seen.add(row.id);
+          previous = row;
+        }
+
+        return true;
+      };
+
+      let validated: {
+        original: any[][];
+        supplemental: any[][];
+      } | null = null;
+
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      try {
+        const deadline = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error('XDIC_DEPLOY02IR1_RPC_TIMEOUT'));
+            controller.abort();
+          }, 3500);
+        });
+
+        const response = await Promise.race([
+          Promise.resolve(
+            supabase.rpc(
+              'xdic_search_exact8_dictionary_v1',
+              { p_keyword: qStr }
+            ).abortSignal(controller.signal)
+          ),
+          deadline
+        ]);
+
+        const payload = response?.data;
+
+        if (
+          response?.error ||
+          !payload ||
+          typeof payload !== 'object' ||
+          Object.keys(payload).length !== 2 ||
+          !Array.isArray(payload.original) ||
+          !Array.isArray(payload.supplemental) ||
+          payload.original.length !== 8 ||
+          payload.supplemental.length !== 8
+        ) {
+          throw new Error('INVALID_EXACT8_PAYLOAD');
+        }
+
+        for (let i = 0; i < 8; i++) {
+          const original = payload.original[i];
+          const supplemental = payload.supplemental[i];
+
+          if (
+            !validateBranch(original, caps[i], false) ||
+            !validateBranch(supplemental, caps[i], true)
+          ) {
+            throw new Error('INVALID_EXACT8_BRANCH');
+          }
+
+          const supplementalMap = new Map<string, any>(
+            supplemental.map((row: any) => [row.id, row])
+          );
+
+          for (const row of original) {
+            if (row.category_id === 0) continue;
+
+            const other = supplementalMap.get(row.id);
+
+            if (
+              !other ||
+              other.category_id !== row.category_id ||
+              other.source_order !== row.source_order ||
+              other.line_text !== row.line_text
+            ) {
+              throw new Error('EXACT8_ORIGINAL_ROW_LOST');
+            }
+          }
+        }
+
+        validated = payload;
+
+      } catch {
+        validated = null;
+
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+
+      if (!validated) {
+        return fetchExactPhrase(qStr, isExactPriority);
+      }
+
+      xdicPerfExactBatchesV1 += 1;
+
+      for (let i = 0; i < 8; i++) {
+        const rows = validated.original[i];
+
+        xdic253Capture(
+          'exact8',
+          `${qStr}#${i + 1}`,
+          rows,
+          null
+        );
+
+        for (const row of rows) {
+          addRes({
+            ...row,
+            is_exact_priority: true
+          });
+        }
+
+        // The existing supplemental RPC result already
+        // prioritizes category 1 before categories 2-12.
+        // No additional database request is issued here.
+        const supplemental = validated.supplemental[i];
+
+        r35SupplementTasks.set(
+          i,
+          async () => ({
+            data: supplemental,
+            error: null
+          })
+        );
+      }
+    };
+// XDIC_DEPLOY02IR1_RPC_END
+
     const fetchExactPhrase = async (qStr: string, isExactPriority: boolean = false) => {
         if (!qStr) return;
         xdicPerfExactBatchesV1 += 1;
@@ -1960,7 +2153,7 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
     }
 
     if (!twoProSentenceExactFastHitV1) {
-      promises.push(fetchExactPhrase(safeExactQuery, true));
+      promises.push(fetchPrimaryExactPhraseD02IR1(safeExactQuery, true));
       
       if (safeExactQuery !== safeNoSpaceQuery && safeNoSpaceQuery.length >= 2) {
         promises.push(fetchExactPhrase(safeNoSpaceQuery, true));
