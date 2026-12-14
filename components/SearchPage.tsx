@@ -69,6 +69,7 @@ interface SlotSimilarityTier3Reference {
 interface SearchPageProps {
   query: string;
   results?: SearchResult[];
+  r35SupplementalDictionaryRows?: SearchResult[];
   orangeKeys?: string[]; 
   blueKeys?: string[];    
   isApp?: boolean;
@@ -1538,7 +1539,7 @@ const HOME_CONVERSATION_FALLBACK = [
 
 export default function SearchPage({
   query,
-  results = [],
+  results = [], r35SupplementalDictionaryRows,
   orangeKeys = [],
   blueKeys = [],
   isApp = false,
@@ -2500,7 +2501,67 @@ if (
           return;
         }
 
-        setAiTranslation(
+        
+        // R35-B7-A: dictionary-first display candidate.
+        const r35Word = normalizedQuery.toLowerCase();
+
+        const r35Verb =
+            responseEngine ===
+                'common-verbs-en-ko-exact-v13.79';
+
+        const r35Adjective =
+            responseEngine ===
+                'common-adjectives-en-ko-exact-v13.80';
+
+        if (
+            !sentenceLike
+            && /^[a-z]{3,25}$/.test(r35Word)
+            && data.best.isReference === false
+            && (r35Verb || r35Adjective)
+        ) {
+            const r35Lemma = String(
+                r35Verb
+                    ? (data.best.commonVerbLemma ?? '')
+                    : (data.best.commonAdjectiveLemma ?? '')
+            ).toLowerCase();
+
+            const r35Surface = String(
+                r35Verb
+                    ? (data.best.commonVerbSurface ?? '')
+                    : (data.best.commonAdjectiveSurface ?? '')
+            ).toLowerCase();
+
+            const r35WholeWord = new RegExp(
+                '(^|[^A-Za-z0-9_])' +
+                r35Word +
+                '([^A-Za-z0-9_]|$)',
+                'i'
+            );
+
+            const r35DictionaryHit =
+                Array.isArray(r35DictionaryDisplayResults) &&
+                r35DictionaryDisplayResults.some((row: any) => {
+                    const text=String(row?.line_text ?? '');
+
+                    const category=Number(row?.category_id ?? 12);
+                    return Number.isInteger(category)
+                        && category>=1 && category<=12
+                        && /[\uAC00-\uD7A3]/.test(text)
+                        && r35WholeWord.test(text);
+                });
+
+            if (
+                r35Lemma === r35Word
+                && r35Surface === r35Word
+                && /[\uAC00-\uD7A3]?[.!]$/.test(nextTargetText)
+                && r35DictionaryHit
+            ) {
+                clearTranslationBox();
+                return;
+            }
+        }
+
+setAiTranslation(
           nextTargetText
         );
 
@@ -2619,7 +2680,7 @@ if (
   return () => {
     controller.abort();
   };
-}, [query, results]);
+}, [query, results, r35SupplementalDictionaryRows]);
 
   // ================================================================
   // ☆ TwoPro v1.13 — Tier 3 유사 문형 참고 전용 비차단 probe
@@ -4858,6 +4919,54 @@ const displayResults = React.useMemo(() => {
     return categoryCount[catId] <= 5;
   });
 }, [results, xdic290mn24PolicyB, query, isApp]);
+const r35DictionaryInputRows = React.useMemo(() => {
+  if (isSentenceSearch || !/^[A-Za-z]{3,25}$/.test(String(query || "").trim()) || !Array.isArray(r35SupplementalDictionaryRows)) return results;
+  const seen = new Set(results.map(row => row.id));
+  const added = r35SupplementalDictionaryRows.filter(row => {
+    const category = Number(row.category_id ?? 12);
+    if (!row.id || seen.has(row.id) || !Number.isInteger(category) || category < 1 || category > 12) return false;
+    seen.add(row.id);
+    return true;
+  });
+  return added.length ? [...results, ...added] : results;
+}, [results, query, isSentenceSearch, r35SupplementalDictionaryRows]);
+const r35DictionaryDisplayResults = React.useMemo(() => {
+  const categoryCount: Record<number, number> = {};
+  // XDIC_KO290_MN24_DEV_ONLY_DISPLAY_BEGIN
+  const xdic290mn24PolicyBEnabled =
+    process.env.NODE_ENV === 'development' &&
+    xdic290mn24PolicyB &&
+    String(query || '').trim() === 'roster' &&
+    !isApp;
+
+  return r35DictionaryInputRows.filter((item) => {
+    const catId =
+      item.category_id !== null &&
+      item.category_id !== undefined
+        ? Number(item.category_id)
+        : 12;
+
+    // 기초영어 말뭉치는 번역 엔진에서만 사용하고
+    // 검색 결과 목록에는 표시하지 않습니다.
+    if (catId === 0) {
+      return false;
+    }
+
+    // Only explicitly activated dev SSR can hide unrelated original rows.
+    // Never mutate the original SSR results array or its order.
+    if (xdic290mn24PolicyBEnabled &&
+        !/(^|[^A-Za-z0-9_])roster([^A-Za-z0-9_]|$)/i.test(String(item.line_text || ''))) {
+      return false;
+    }
+
+    categoryCount[catId] =
+      (categoryCount[catId] || 0) + 1;
+
+    // 각 표시 카테고리에서 최대 5개
+    return categoryCount[catId] <= 5;
+  });
+}, [r35DictionaryInputRows, xdic290mn24PolicyB, query, isApp]);
+
 // XDIC_KO290_MN24_DEV_ONLY_DISPLAY_END
 
 // ================================================================
@@ -5436,14 +5545,14 @@ const hasXdicInsight =
     indexOfLastItem - itemsPerPage;
 
   const currentItems =
-    displayResults.slice(
+    r35DictionaryDisplayResults.slice(
       indexOfFirstItem,
       indexOfLastItem
     );
 
   const totalPages =
     Math.ceil(
-      displayResults.length /
+      r35DictionaryDisplayResults.length /
         itemsPerPage
     );
 
@@ -5586,7 +5695,7 @@ const hasXdicInsight =
                   단어는 <span style={{ color: '#ea580c', fontWeight: 'bold' }}>두 글자 이상</span> 입력해 주세요.
                 </div>
               ) : (
-                displayResults.length > 0 ||
+                r35DictionaryDisplayResults.length > 0 ||
                 Boolean(aiTranslation) ||
                 Boolean(slotSimilarityReference) ||
                 coreExpressionRows.length > 0
@@ -6109,7 +6218,7 @@ const hasXdicInsight =
                     <span className="text-sm font-semibold text-slate-500">
                       {isSentenceSearch ? '관련 검색 결과' : '검색 결과'}{' '}
                       <span style={{ color: '#2563eb', fontWeight: 'bold' }}>
-                        {displayResults.length}
+                        {r35DictionaryDisplayResults.length}
                       </span>
                       건
                     </span>
@@ -6119,8 +6228,8 @@ const hasXdicInsight =
                     {/* XDIC_KO290_MN24_CLIENT_MARKER_BEGIN */}
                   {xdic290mn24PolicyB && (
                     <span hidden
-                      data-xdic290mn24-client-visible={displayResults.length}
-                      data-xdic290mn24-client-ids={displayResults.map((item) => String(item.id)).join('|')} />
+                      data-xdic290mn24-client-visible={r35DictionaryDisplayResults.length}
+                      data-xdic290mn24-client-ids={r35DictionaryDisplayResults.map((item) => String(item.id)).join('|')} />
                   )}
                   {/* XDIC_KO290_MN24_CLIENT_MARKER_END */}
                   {currentItems.map((item, idx) => (
@@ -6194,7 +6303,7 @@ const hasXdicInsight =
                     ))}
                   </ul>
 
-                  {displayResults.length > itemsPerPage && (
+                  {r35DictionaryDisplayResults.length > itemsPerPage && (
                     <div
   className={
     displayIsApp
