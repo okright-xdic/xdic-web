@@ -1295,6 +1295,7 @@ const isSentenceSearch =
 
   const promises: Promise<void>[] = [];
   const resultsMap = new Map();
+const r35SupplementTasks = new Map<number, () => Promise<any>>();
   // XDIC_KO286B_SHADOW_STATE_BEGIN
   // Local development telemetry only: no SQL, resultsMap, ranking or UI changes.
   const xdic286bRelatedEvents: Array<{
@@ -1904,6 +1905,15 @@ const isSentenceSearch =
             }
         }));
         
+if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr === safeExactQuery && /^[A-Za-z]{3,25}$/.test(qStr)) {
+  const caps = [10,20,30,20,10,10,10,10];
+  const builders = [async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').eq('line_text', qStr).or("category_id.neq.0,category_id.is.null").limit(10)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `${qStr} %`).or("category_id.neq.0,category_id.is.null").limit(20)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr} %`).or("category_id.neq.0,category_id.is.null").limit(30)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr}`).or("category_id.neq.0,category_id.is.null").limit(20)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr}.%`).or("category_id.neq.0,category_id.is.null").limit(10)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr},%`).or("category_id.neq.0,category_id.is.null").limit(10)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr}?%`).or("category_id.neq.0,category_id.is.null").limit(10)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr}!%`).or("category_id.neq.0,category_id.is.null").limit(10))];
+  res.forEach((r, i) => {
+    if (r && !("error" in r && r.error) && Array.isArray(r.data) && r.data.length === caps[i] && r.data.some((row:any)=>row?.category_id === 0)) {
+      if (!r35SupplementTasks.has(i)) r35SupplementTasks.set(i, builders[i]);
+    }
+  });
+}
         // XDIC_KO253_PATTERN_BEGIN
         res.forEach((r, xdic253PatternIndex) => {
             xdic253Capture('exact8', `${qStr}#${xdic253PatternIndex + 1}`, r?.data, r && 'error' in r ? r.error : null);
@@ -7910,6 +7920,16 @@ if (isSentenceSearch) {
     );
   }
   // XDIC_KO290_LO_DEV_RENDER_PROPS_END
+const r35SupplementalDictionaryRows: any[] = [];
+const r35Seen = new Set(results.map(row => row.id));
+const r35Responses = await Promise.all([...r35SupplementTasks.entries()].sort((a,b)=>a[0]-b[0]).map(async ([_,run]) => {
+  try { const response = await run(); return !response.error && Array.isArray(response.data) ? response.data : []; } catch { return []; }
+}));
+for (const rows of r35Responses) for (const row of rows) {
+  const cat = Number(row?.category_id ?? 12);
+  if (!row || typeof row.id !== "string" || !row.id || typeof row.line_text !== "string" || !row.line_text.trim() || !Number.isInteger(cat) || cat < 1 || cat > 12 || r35Seen.has(row.id)) continue;
+  r35Seen.add(row.id); r35SupplementalDictionaryRows.push(row);
+}
 
   return (
     <>
@@ -7957,6 +7977,7 @@ if (isSentenceSearch) {
     <SearchPage 
       query={query} 
       results={results} 
+      r35SupplementalDictionaryRows={r35SupplementalDictionaryRows}
       xdic290mn24PolicyB={xdic290mn23Enabled &&
         xdic290mn23Status === 'PASS_APPEND_20' &&
         xdic290mn23Raw === 70 &&
