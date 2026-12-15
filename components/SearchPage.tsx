@@ -4934,6 +4934,11 @@ const r35DictionaryDisplayResults = React.useMemo(() => {
   const basicEnglishFirst =
     !isSentenceSearch &&
     /^[A-Za-z]{3,25}$/.test(String(query || '').trim());
+  const twoWordPhrase =
+    !isSentenceSearch &&
+    /^[A-Za-z]+[ \t]+[A-Za-z]+$/.test(
+      String(query || '').trim()
+    );
   const categoryCount: Record<number, number> = {};
   // XDIC_KO290_MN24_DEV_ONLY_DISPLAY_BEGIN
   const xdic290mn24PolicyBEnabled =
@@ -4966,10 +4971,139 @@ const r35DictionaryDisplayResults = React.useMemo(() => {
       (categoryCount[catId] || 0) + 1;
 
     // 각 표시 카테고리에서 최대 5개
-    return basicEnglishFirst || categoryCount[catId] <= 5;
+    return basicEnglishFirst || twoWordPhrase || categoryCount[catId] <= 5;
   });
   // XDIC_DEPLOY02IR1_BASIC_FIRST_BEGIN
   // Preserve the legacy display for all other query types.
+
+  // XDIC_DEPLOY03B_PHRASE_BEGIN
+  // Exactly two ASCII English words, not sentences.
+  // Reorder real dictionary rows only. No new requests.
+
+  if (twoWordPhrase) {
+
+    const [firstWord, secondWord] =
+      String(query || '').trim().split(/[ \t]+/);
+
+    const boundary = (word: string) =>
+      new RegExp(
+        '(?:^|[^A-Za-z0-9_])' +
+        word +
+        '(?=$|[^A-Za-z0-9_])',
+        'i'
+      );
+
+    const direct = (word: string) =>
+      new RegExp(
+        '^' + word + '[ \\t]+[\\uAC00-\\uD7A3]',
+        'i'
+      );
+
+    const phrase = boundary(
+      firstWord + '[ \\t]+' + secondWord
+    );
+
+    const first = boundary(firstWord);
+    const second = boundary(secondWord);
+
+    const phraseHead = direct(
+      firstWord + '[ \\t]+' + secondWord
+    );
+
+    const firstHead = direct(firstWord);
+    const secondHead = direct(secondWord);
+
+    const exact: number[] = [];
+    const a: number[] = [];
+    const b: number[] = [];
+    const both: number[] = [];
+    const other: number[] = [];
+
+    visible.forEach((row,index) => {
+
+      const text = String(row.line_text || '').trim();
+
+      if (phrase.test(text)) {
+
+        exact.push(index);
+
+      } else if (
+        first.test(text) &&
+        second.test(text) &&
+        firstWord.toLowerCase() !== secondWord.toLowerCase()
+      ) {
+
+        both.push(index);
+
+      } else if (first.test(text)) {
+
+        a.push(index);
+
+      } else if (second.test(text)) {
+
+        b.push(index);
+
+      } else {
+
+        other.push(index);
+      }
+    });
+
+    // Direct glossary entries first, then original ranking.
+
+    const prioritize = (
+      indices: number[],
+      re: RegExp
+    ) => indices.sort((i,j) =>
+
+      Number(re.test(String(
+        visible[j].line_text || ''
+      ).trim())) -
+
+      Number(re.test(String(
+        visible[i].line_text || ''
+      ).trim())) ||
+
+      i-j
+    );
+
+    prioritize(exact,phraseHead);
+    prioritize(a,firstHead);
+    prioritize(b,secondHead);
+
+    // All complete phrase matches retain priority.
+
+    const slots = Math.max(0,20-exact.length);
+
+    let na = Math.min(a.length,Math.ceil(slots/2));
+    let nb = Math.min(b.length,Math.floor(slots/2));
+
+    na += Math.min(a.length-na,slots-na-nb);
+    nb += Math.min(b.length-nb,slots-na-nb);
+
+    const chosen = exact.concat(
+      a.slice(0,na),
+      b.slice(0,nb)
+    );
+
+    chosen.push(...both.slice(
+      0,Math.max(0,20-chosen.length)
+    ));
+
+    chosen.push(...other.slice(
+      0,Math.max(0,20-chosen.length)
+    ));
+
+    const selected = new Set(chosen);
+
+    // Keep all remaining rows in previous server order.
+
+    return chosen.map(i => visible[i]).concat(
+      visible.filter((_,i) => !selected.has(i))
+    );
+  }
+
+  // XDIC_DEPLOY03B_PHRASE_END
   if (!basicEnglishFirst) return visible;
 
   const categoryOrder = (row: any): number => {
