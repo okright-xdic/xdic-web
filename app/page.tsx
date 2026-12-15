@@ -2278,9 +2278,39 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
     if (!twoProSentenceExactFastHitV1) {
       promises.push(fetchPrimaryExactPhraseD02IR1(safeExactQuery, true));
       
-      if (safeExactQuery !== safeNoSpaceQuery && safeNoSpaceQuery.length >= 2 && !(!isSentenceSearch && /^[A-Za-z]+[ \t]+[A-Za-z]+$/.test(cleanQuery))) {
-        promises.push(fetchExactPhrase(safeNoSpaceQuery, true));
+      // XDIC_DEPLOY03D5E1R3_COMPACT_BEGIN
+      if (safeExactQuery !== safeNoSpaceQuery && safeNoSpaceQuery.length >= 2) {
+        if (
+          !isSentenceSearch &&
+          /^[A-Za-z]+[ \t]+[A-Za-z]+$/.test(cleanQuery) &&
+          /^[A-Za-z]+$/.test(safeNoSpaceQuery)
+        ) {
+          promises.push((async () => {
+            let runOriginalCompactExact8 = true;
+
+            try {
+              const { data, error } = await supabase
+                .from('dictionary_lines')
+                .select('id')
+                .ilike('line_text', `%${safeNoSpaceQuery}%`)
+                .limit(1);
+
+              if (!error && Array.isArray(data) && data.length === 0) {
+                runOriginalCompactExact8 = false;
+              }
+            } catch (error) {
+              runOriginalCompactExact8 = true;
+            }
+
+            if (runOriginalCompactExact8) {
+              await fetchExactPhrase(safeNoSpaceQuery, true);
+            }
+          })());
+        } else {
+          promises.push(fetchExactPhrase(safeNoSpaceQuery, true));
+        }
       }
+      // XDIC_DEPLOY03D5E1R3_COMPACT_END
 
       if (wordCount === 1 && cleanQuery.length >= 3 && cleanQuery.length <= 25) {
         const safeQuery = cleanQuery.replace(/[,.!?'"()\[\]]/g, '');
