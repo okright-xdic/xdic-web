@@ -4611,12 +4611,49 @@ const r35DictionaryDisplayResults = React.useMemo(() => {
       ? row.source_order : Infinity;
   };
 
+
+  // XDIC_DEPLOY02JR1_HEADWORD_BEGIN
+  // Only reached for English single-word searches.
+  const headword = String(query || '').trim();
+
+  const directHeadword = new RegExp(
+    '^' + headword + '\\s+[\\uAC00-\\uD7A3]',
+    'i'
+  );
+
+  const leadingHeadword = new RegExp(
+    '^' + headword + '(?:$|[^A-Za-z0-9_])',
+    'i'
+  );
+
+  const headwordRank = (row: any): number => {
+    const text = String(row.line_text || '').trim();
+
+    // Exact English headword followed by Korean meaning.
+    if (directHeadword.test(text)) return 0;
+
+    // English headword followed by a phrase or usage.
+    if (leadingHeadword.test(text)) return 1;
+
+    // Korean-first and other matching dictionary rows.
+    return 2;
+  };
+  // XDIC_DEPLOY02JR1_HEADWORD_END
+
   return visible.slice().sort((a, b) => {
     // Basic English first, then professional categories.
     const ca = categoryOrder(a);
     const cb = categoryOrder(b);
 
     if (ca !== cb) return ca - cb;
+
+    // Basic English: prefer the searched headword.
+    // Preserve professional category ordering.
+    if (ca === 1 && cb === 1) {
+      const ha = headwordRank(a);
+      const hb = headwordRank(b);
+      if (ha !== hb) return ha - hb;
+    }
 
     // Preserve source order within each category.
     const oa = originalOrder(a);
