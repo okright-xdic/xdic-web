@@ -5013,7 +5013,7 @@ const r35DictionaryDisplayResults = React.useMemo(() => {
   };
   // XDIC_DEPLOY02JR1_HEADWORD_END
 
-  return visible.slice().sort((a, b) => {
+  const ordered = visible.slice().sort((a, b) => {
     // Basic English first, then professional categories.
     const ca = categoryOrder(a);
     const cb = categoryOrder(b);
@@ -5040,6 +5040,157 @@ const r35DictionaryDisplayResults = React.useMemo(() => {
 
     return ia < ib ? -1 : ia > ib ? 1 : 0;
   });
+
+  // XDIC_DEPLOY02JR2_BALANCE_BEGIN
+
+  // Display-only deduplication.
+  // Never rewrite stored dictionary text.
+  // Only direct Basic English glossary rows qualify.
+
+  const seenGloss = new Map<
+    string,
+    { index: number; preferred: boolean }
+  >();
+
+  const suppressed = new Set<number>();
+
+  for (let i = 0; i < ordered.length; i++) {
+
+    const row = ordered[i];
+
+    if (categoryOrder(row) !== 1) continue;
+
+    const text = String(row.line_text || '');
+
+    if (!directHeadword.test(text)) continue;
+
+    const match =
+      /^([A-Za-z]+[ \t]+)([\uAC00-\uD7A3 \t,;\u00B7\/()\-]+)$/
+        .exec(text);
+
+    if (!match) continue;
+
+    const gloss = match[2];
+
+    // Reviewed spacing equivalence only.
+    // Do not remove arbitrary Korean whitespace.
+    const normalized = gloss.replace(
+      /(^|[ \t,;\u00B7\/(])의미[ \t]*있는(?=$|[ \t,;\u00B7\/)])/g,
+      '$1의미 있는'
+    );
+
+    const key = match[1] + normalized;
+
+    const preferred = gloss === normalized;
+
+    const old = seenGloss.get(key);
+
+    if (!old) {
+      seenGloss.set(key, {
+        index: i,
+        preferred
+      });
+      continue;
+    }
+
+    // Prefer an existing correctly spaced row.
+    // Otherwise retain the first original row.
+    if (preferred && !old.preferred) {
+
+      suppressed.add(old.index);
+
+      seenGloss.set(key, {
+        index: i,
+        preferred
+      });
+
+    } else {
+      suppressed.add(i);
+    }
+  }
+
+  const kept = ordered.filter(
+    (_, i) => !suppressed.has(i)
+  );
+
+  // Reserve the first ten positions for Basic English.
+  // Allocate remaining positions to real professional
+  // categories using deterministic round-robin.
+
+  const first: typeof kept = [];
+  const selected = new Set<number>();
+  const queues = new Map<number, number[]>();
+
+  const take = (i: number) => {
+    if (selected.has(i)) return;
+    selected.add(i);
+    first.push(kept[i]);
+  };
+
+  for (let i = 0; i < kept.length; i++) {
+
+    const cat = categoryOrder(kept[i]);
+
+    if (cat === 1 && first.length < 10) {
+
+      take(i);
+
+    } else if (cat >= 2 && cat <= 12) {
+
+      if (!queues.has(cat)) {
+        queues.set(cat, []);
+      }
+
+      queues.get(cat)!.push(i);
+    }
+  }
+
+  const categories = Array.from(
+    queues.keys()
+  ).sort((a, b) => a - b);
+
+  for (
+    let turn = 0;
+    first.length < 20;
+    turn++
+  ) {
+
+    let moved = false;
+
+    for (const cat of categories) {
+
+      const index = queues.get(cat)![turn];
+
+      if (index === undefined) continue;
+
+      take(index);
+      moved = true;
+
+      if (first.length === 20) break;
+    }
+
+    if (!moved) break;
+  }
+
+  // Fill unused positions with remaining real data.
+  // Never discard rows because a category quota is full.
+
+  for (
+    let i = 0;
+    i < kept.length && first.length < 20;
+    i++
+  ) {
+    if (!selected.has(i)) take(i);
+  }
+
+  // Every remaining row is available on later pages.
+  // Preserve the previous order within each category.
+
+  return first.concat(
+    kept.filter((_, i) => !selected.has(i))
+  );
+
+  // XDIC_DEPLOY02JR2_BALANCE_END
   // XDIC_DEPLOY02IR1_BASIC_FIRST_END
 }, [r35DictionaryInputRows, xdic290mn24PolicyB, query, isApp, isSentenceSearch]);
 
