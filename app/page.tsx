@@ -1204,6 +1204,126 @@ export default async function Page({ searchParams: xdicSearchParamsPromise }: { 
 const isSentenceSearch =
   isSentenceLikeQuery(cleanQuery);
 
+  // XDIC_DEPLOY03D3_DIAG_BEGIN
+  // Preview-only, fixed-query, explicit opt-in.
+  // No additional reads, retries or ranking changes.
+
+  const d03Enabled =
+    process.env.VERCEL_ENV === 'preview' &&
+    !isSentenceSearch &&
+    ['additional screening','geometric unbalance']
+      .includes(cleanQuery.toLowerCase()) &&
+    (searchParams as { xdic03diag?: string }).xdic03diag === '1';
+
+  const d03Started = d03Enabled ? Date.now() : 0;
+
+  const d03Trace: Array<Record<string, unknown>> = [];
+
+  const d03Record = (
+    stage: string,
+    keyword: string,
+    started: number,
+    data: unknown,
+    failure: unknown = null,
+    pattern: number = 0,
+    thrown: boolean = false,
+    extra: Record<string, unknown> = {}
+  ): void => {
+
+    if (!d03Enabled) return;
+
+    try {
+
+      const err = failure as {
+        code?: unknown;
+        message?: unknown;
+      } | null;
+
+      const rawCode = String(err?.code ?? '');
+
+      const code = /^[A-Za-z0-9_]{1,32}$/.test(rawCode)
+        ? rawCode : null;
+
+      const message = String(err?.message ?? '');
+
+      const failed = failure != null || thrown;
+
+      const timeout =
+        code === '57014' ||
+        /statement timeout|timed out/i.test(message);
+
+      const rows = Array.isArray(data) ? data : [];
+
+      const words = cleanQuery.toLowerCase().split(/\s+/);
+
+      const boundary = (word: string) =>
+        new RegExp(
+          '(?:^|[^A-Za-z0-9_])' +
+          word +
+          '(?=$|[^A-Za-z0-9_])',
+          'i'
+        );
+
+      const first = boundary(words[0]);
+      const second = boundary(words[1]);
+
+      const full = boundary(
+        words[0] + '[ \\t]+' + words[1]
+      );
+
+      let hidden = 0;
+      let exact = 0;
+      let firstOnly = 0;
+      let secondOnly = 0;
+      let both = 0;
+      let other = 0;
+
+      for (const row of rows) {
+
+        if (Number(row?.category_id ?? 12) === 0) {
+          hidden++;
+          continue;
+        }
+
+        const text = String(row?.line_text ?? '');
+
+        if (full.test(text)) exact++;
+        else if (first.test(text) && second.test(text)) both++;
+        else if (first.test(text)) firstOnly++;
+        else if (second.test(text)) secondOnly++;
+        else other++;
+      }
+
+      d03Trace.push({
+        stage,
+        keyword,
+        pattern,
+        status: failed
+          ? timeout ? 'TIMEOUT' : 'ERROR'
+          : !Array.isArray(data) ? 'INVALID_RESPONSE'
+          : rows.length ? 'OK' : 'EMPTY',
+        code,
+        thrown,
+        ms: started ? Math.max(0,Date.now()-started) : null,
+        raw: Array.isArray(data) ? rows.length : null,
+        hidden,
+        visible: rows.length-hidden,
+        exact,
+        firstOnly,
+        secondOnly,
+        both,
+        other,
+        ...extra
+      });
+
+    } catch {
+      // Diagnostic failure must not affect original search.
+    }
+  };
+
+  // XDIC_DEPLOY03D3_DIAG_END
+
+
   const xdicNext16CookieStore = await cookies();
   const supabase = createServerComponentClient({
     cookies: (() => xdicNext16CookieStore) as unknown as typeof cookies,
@@ -2073,9 +2193,11 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
         
         const xdic223Stage = xdicPerfTimesV1.primary === undefined ? 'primary' : 'fallback';
         const res = await Promise.all(queries.map(async (p, patternIndex) => {
+            const d03ExactStarted = d03Enabled ? Date.now() : 0;
             const xdic223Started = isSentenceSearch && process.env.NODE_ENV !== 'production' ? Date.now() : 0;
             try {
                 const xdic223Result = await p;
+                d03Record('exact8-'+xdic223Stage,qStr,d03ExactStarted,xdic223Result?.data,xdic223Result?.error,patternIndex+1);
                 if (xdic223Started) {
                     xdicSql223.push({
                         stage: xdic223Stage,
@@ -2088,6 +2210,7 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
                 }
                 return xdic223Result;
             } catch (err) {
+                d03Record('exact8-'+xdic223Stage,qStr,d03ExactStarted,null,err,patternIndex+1,true);
                 if (xdic223Started) {
                     xdicSql223.push({
                         stage: xdic223Stage, keyword: qStr, pattern: patternIndex + 1,
@@ -2255,13 +2378,15 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
 
       if (cleanQuery.includes(' ') && noSpaceQuery.length >= 2) {
         promises.push((async () => {
+          const d03SmartStarted = d03Enabled ? Date.now() : 0;
           try {
-            const { data } = await supabase.rpc('search_dictionary_smart', { keyword: noSpaceQuery });
+            const { data, error: d03SmartError } = await supabase.rpc('search_dictionary_smart', { keyword: noSpaceQuery });
+            d03Record('smart-rpc',noSpaceQuery,d03SmartStarted,data,d03SmartError);
             // XDIC_KO253_RPC_BEGIN
             xdic253Capture('smart-rpc', noSpaceQuery, data);
             if (Array.isArray(data)) data.forEach(item => addRes({ ...item, is_rpc: true }));
             // XDIC_KO253_RPC_END
-          } catch(e) {}
+          } catch(e) { d03Record('smart-rpc',noSpaceQuery,d03SmartStarted,null,e,0,true); }
         })());
       }
 
@@ -2389,6 +2514,10 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
 
     let isSplitModeActive = false; 
 
+    d03Record('primary-total',cleanQuery,d03Started,results,null,0,false,{
+      hasExactMatch,
+      fallbackGate: (!hasExactMatch || results.length < 20) && results.length < 50
+    });
     if ((!hasExactMatch || results.length < 20) && results.length < 50) {
       const fallbackPromises: Promise<void>[] = [];
       
@@ -2502,12 +2631,19 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
             // Shadow 비교 로그도 실제 선택된 CORE 검색어를 기록합니다.
             twoProCurrentRelatedSearchKeywordsShadowV1 =
               [...relatedSearchKeywords];
+            if (d03Enabled) {
+              d03Trace.push({
+                stage:'fallback-keywords',
+                keywords:[...relatedSearchKeywords]
+              });
+            }
 
 // XDIC_KO290_JI_SERIAL_STATE_BEGIN
 // Per-request queue: keep existing SQL, candidates, order and Promise.all intact.
 let xdic290jiTail: Promise<void> = Promise.resolve();
 // XDIC_KO290_JI_SERIAL_STATE_END
 relatedSearchKeywords.forEach((keyword) => {
+  let d03RelatedStarted = 0;
   const cleanK = keyword
     .replace(/[,.()\[\]:"']/g, '')
     .trim();
@@ -2631,6 +2767,7 @@ relatedSearchKeywords.forEach((keyword) => {
         }
       }
       // XDIC_KO290_JA_DEV_FAST_LANE_END
+      d03RelatedStarted = d03Enabled ? Date.now() : 0;
       const { data, error } = await withStableEnglishWordOrder(
         supabase
           .from('dictionary_lines')
@@ -2661,6 +2798,7 @@ relatedSearchKeywords.forEach((keyword) => {
           ? { code: '57014', message: 'KO290HK dev-only simulated statement timeout' }
           : null;
       const xdic255EffectiveError = error || xdic255InjectedError || xdic290hkSyntheticError;
+      d03Record('related-ilike',cleanK,d03RelatedStarted,data,xdic255EffectiveError);
       // XDIC_KO290_HK_SHADOW_INJECTION_END
       // XDIC_KO255_RELATED_END
       // XDIC_KO253_RELATED_BEGIN
@@ -2737,6 +2875,7 @@ relatedSearchKeywords.forEach((keyword) => {
         });
       }
     } catch (error) {
+      d03Record('related-ilike',cleanK,d03RelatedStarted,null,error,0,true);
       // XDIC_KO256_CATCH_BEGIN: includes thrown database/network exceptions.
       if (xdic253Enabled) {
         xdic253Events.push({
@@ -2840,6 +2979,7 @@ relatedSearchKeywords.forEach((keyword) => {
     }
 
     xdicPerfMarkV1('fallback');
+    d03Record('after-fallback',cleanQuery,d03Started,results,null,0,false,{relatedFailures:xdic255RelatedFailures.length});
 
     if (hasExactMatch) {
       isPartialMatch = false;
@@ -8124,8 +8264,16 @@ for (const rows of r35Responses) for (const row of rows) {
   r35Seen.add(row.id); r35SupplementalDictionaryRows.push(row);
 }
 
+  d03Record('final-result',cleanQuery,d03Started,results,null,0,false,{
+    relatedFailures:xdic255RelatedFailures.length,
+    supplementalRows:r35SupplementalDictionaryRows.length
+  });
+
   return (
     <>
+      {d03Enabled && (
+        <span hidden data-xdic03diag={JSON.stringify(d03Trace)} />
+      )}
       {xdic290mn23Enabled && (
         <span hidden data-xdic290mn23-status={xdic290mn23Status}
           data-xdic290mn23-raw={xdic290mn23Raw}
