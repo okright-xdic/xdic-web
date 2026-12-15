@@ -2278,7 +2278,7 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
     if (!twoProSentenceExactFastHitV1) {
       promises.push(fetchPrimaryExactPhraseD02IR1(safeExactQuery, true));
       
-      if (safeExactQuery !== safeNoSpaceQuery && safeNoSpaceQuery.length >= 2) {
+      if (safeExactQuery !== safeNoSpaceQuery && safeNoSpaceQuery.length >= 2 && !(!isSentenceSearch && /^[A-Za-z]+[ \t]+[A-Za-z]+$/.test(cleanQuery))) {
         promises.push(fetchExactPhrase(safeNoSpaceQuery, true));
       }
 
@@ -2768,8 +2768,8 @@ relatedSearchKeywords.forEach((keyword) => {
       }
       // XDIC_KO290_JA_DEV_FAST_LANE_END
       d03RelatedStarted = d03Enabled ? Date.now() : 0;
-      const { data, error } = await withStableEnglishWordOrder(
-        supabase
+      // XDIC_DEPLOY03D5_ORDER_BEGIN
+      let d05RelatedQuery = supabase
           .from('dictionary_lines')
           .select('*')
           .neq('category_id', 0)
@@ -2779,9 +2779,26 @@ relatedSearchKeywords.forEach((keyword) => {
           )
           .order('category_id', {
             ascending: true,
-          }),
+          });
+
+      if (
+        !isStableEnglishSingleWord &&
+        !isSentenceSearch &&
+        /^[A-Za-z]+[ \t]+[A-Za-z]+$/.test(cleanQuery)
+      ) {
+        d05RelatedQuery = d05RelatedQuery
+          .order('source_order', {
+            ascending: true,
+            nullsFirst: false,
+          })
+          .order('id', { ascending: true });
+      }
+
+      const { data, error } = await withStableEnglishWordOrder(
+        d05RelatedQuery,
         true
       ).limit(30);
+      // XDIC_DEPLOY03D5_ORDER_END
 
       // XDIC_KO255_RELATED_BEGIN
       // Simulate an unsuccessful result ONLY on an explicit localhost development probe.
