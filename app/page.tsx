@@ -2155,7 +2155,7 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
     if (!twoProSentenceExactFastHitV1) {
       promises.push(fetchPrimaryExactPhraseD02IR1(safeExactQuery, true));
       
-      if (safeExactQuery !== safeNoSpaceQuery && safeNoSpaceQuery.length >= 2) {
+      if (safeExactQuery !== safeNoSpaceQuery && safeNoSpaceQuery.length >= 2 && !(!isSentenceSearch && /^[A-Za-z]+[ \t]+[A-Za-z]+$/.test(cleanQuery))) {
         promises.push(fetchExactPhrase(safeNoSpaceQuery, true));
       }
 
