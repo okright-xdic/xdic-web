@@ -3396,8 +3396,8 @@ setAiTranslation(
             }
           >
             <a
-                href={`${displayIsApp ? '/app' : '/'}?q=${encodeURIComponent('나는 그에게 책을 읽으라고 가르쳤다')}`}
-                aria-label="실용 문장 번역 예문 검색: 나는 그에게 책을 읽으라고 가르쳤다"
+                href={`${displayIsApp ? '/app' : '/'}?q=${encodeURIComponent('나는 책을 읽어요')}`}
+                aria-label="실용 문장 번역 예문 검색: 나는 책을 읽어요"
               className={
               displayIsApp
                 ? "group block relative cursor-pointer touch-manipulation no-underline text-inherit focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 active:opacity-80 overflow-hidden rounded-xl border border-blue-100 bg-blue-50/45 px-2 py-2 shadow-sm transition-all hover:border-blue-200 hover:shadow-md"
@@ -3448,14 +3448,14 @@ setAiTranslation(
                     : "mt-2 flex items-end md:items-center justify-between gap-2 text-[9px] md:text-[10.5px] font-bold text-blue-600 leading-tight"
                 }
               >
-                <span>예) 나는 그에게 책을 읽으라고 가르쳤다</span>
+                <span>예) 나는 책을 읽어요</span>
                 <span className="shrink-0 group-hover:translate-x-0.5 transition-transform">Click!</span>
               </div>
             </a>
 
             <a
-                href={`${displayIsApp ? '/app' : '/'}?q=${encodeURIComponent('갑상선기능항진증 치료')}`}
-                aria-label="전문용어 검색 예문: 갑상선기능항진증 치료"
+                href={`${displayIsApp ? '/app' : '/'}?q=${encodeURIComponent('geometric unbalance')}`}
+                aria-label="전문용어 검색 예문: geometric unbalance"
               className={
               displayIsApp
                 ? "group block relative cursor-pointer touch-manipulation no-underline text-inherit focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 active:opacity-80 overflow-hidden rounded-xl border border-sky-100 bg-sky-50/45 px-2 py-2 shadow-sm transition-all hover:border-sky-200 hover:shadow-md"
@@ -3506,7 +3506,7 @@ setAiTranslation(
                     : "mt-2 flex items-end md:items-center justify-between gap-2 text-[9px] md:text-[10.5px] font-bold text-sky-600 leading-tight"
                 }
               >
-                <span>예) 갑상선기능항진증 치료</span>
+                <span>예) geometric unbalance</span>
                 <span className="shrink-0 group-hover:translate-x-0.5 transition-transform">Click!</span>
               </div>
             </a>
