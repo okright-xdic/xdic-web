@@ -3395,16 +3395,14 @@ setAiTranslation(
                 : "grid grid-cols-2 md:grid-cols-2 gap-2 md:gap-2.5 px-1"
             }
           >
-            <article className={
-              displayIsApp
-                ? "group relative overflow-hidden rounded-xl border border-blue-100 bg-blue-50/45 px-2 py-2 shadow-sm transition-all hover:border-blue-200 hover:shadow-md"
-                : "group relative overflow-hidden rounded-2xl border border-blue-100 bg-blue-50/45 px-3 pt-3 pb-2 md:px-3.5 md:pt-3.5 md:pb-2.5 shadow-sm transition-all md:hover:border-blue-200 md:hover:shadow-md"
-            }>
-              <Link
+            <a
                 href={`${displayIsApp ? '/app' : '/'}?q=${encodeURIComponent('나는 그에게 책을 읽으라고 가르쳤다')}`}
                 aria-label="실용 문장 번역 예문 검색: 나는 그에게 책을 읽으라고 가르쳤다"
-                className="absolute inset-0 z-10 rounded-xl md:rounded-2xl"
-              />
+              className={
+              displayIsApp
+                ? "group block relative cursor-pointer touch-manipulation no-underline text-inherit focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 active:opacity-80 overflow-hidden rounded-xl border border-blue-100 bg-blue-50/45 px-2 py-2 shadow-sm transition-all hover:border-blue-200 hover:shadow-md"
+                : "group block relative cursor-pointer touch-manipulation no-underline text-inherit focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 active:opacity-80 overflow-hidden rounded-2xl border border-blue-100 bg-blue-50/45 px-3 pt-3 pb-2 md:px-3.5 md:pt-3.5 md:pb-2.5 shadow-sm transition-all md:hover:border-blue-200 md:hover:shadow-md"
+              }>
               <div className="absolute inset-x-0 top-0 h-0.5 bg-blue-400/70" aria-hidden="true" />
               <div className={displayIsApp ? "flex items-start gap-1.5" : "flex items-start gap-2"}>
                 <span
@@ -3453,18 +3451,16 @@ setAiTranslation(
                 <span>예) 나는 그에게 책을 읽으라고 가르쳤다</span>
                 <span className="shrink-0 group-hover:translate-x-0.5 transition-transform">Click!</span>
               </div>
-            </article>
+            </a>
 
-            <article className={
-              displayIsApp
-                ? "group relative overflow-hidden rounded-xl border border-sky-100 bg-sky-50/45 px-2 py-2 shadow-sm transition-all hover:border-sky-200 hover:shadow-md"
-                : "group relative overflow-hidden rounded-2xl border border-sky-100 bg-sky-50/45 px-3 pt-3 pb-2 md:px-3.5 md:pt-3.5 md:pb-2.5 shadow-sm transition-all md:hover:border-sky-200 md:hover:shadow-md"
-            }>
-              <Link
+            <a
                 href={`${displayIsApp ? '/app' : '/'}?q=${encodeURIComponent('갑상선기능항진증 치료')}`}
                 aria-label="전문용어 검색 예문: 갑상선기능항진증 치료"
-                className="absolute inset-0 z-10 rounded-xl md:rounded-2xl"
-              />
+              className={
+              displayIsApp
+                ? "group block relative cursor-pointer touch-manipulation no-underline text-inherit focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 active:opacity-80 overflow-hidden rounded-xl border border-sky-100 bg-sky-50/45 px-2 py-2 shadow-sm transition-all hover:border-sky-200 hover:shadow-md"
+                : "group block relative cursor-pointer touch-manipulation no-underline text-inherit focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 active:opacity-80 overflow-hidden rounded-2xl border border-sky-100 bg-sky-50/45 px-3 pt-3 pb-2 md:px-3.5 md:pt-3.5 md:pb-2.5 shadow-sm transition-all md:hover:border-sky-200 md:hover:shadow-md"
+              }>
               <div className="absolute inset-x-0 top-0 h-0.5 bg-sky-400/70" aria-hidden="true" />
               <div className={displayIsApp ? "flex items-start gap-1.5" : "flex items-start gap-2"}>
                 <span
@@ -3513,7 +3509,7 @@ setAiTranslation(
                 <span>예) 갑상선기능항진증 치료</span>
                 <span className="shrink-0 group-hover:translate-x-0.5 transition-transform">Click!</span>
               </div>
-            </article>
+            </a>
 
             <article className={
               displayIsApp
