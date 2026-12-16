@@ -2694,13 +2694,25 @@ relatedSearchKeywords.forEach((keyword) => {
           true
         ).limit(30);
 
+      // XDIC_DEPLOY04B2G7R3_POLITE_GATE_BEGIN
+      const d04RelatedPoliteText =
+        cleanQuery.trim().replace(/[.!?]+$/g, '').trim();
+
+      const d04RelatedKoreanPoliteSentence =
+        /^[가-힣]+(?:\s+[가-힣]+)+$/.test(d04RelatedPoliteText) &&
+        /(?:아요|어요)$/u.test(d04RelatedPoliteText);
+
       const d04RelatedUseRpc =
         process.env.NODE_ENV === 'production' &&
-        isSentenceSearch &&
+        (isSentenceSearch || d04RelatedKoreanPoliteSentence) &&
         (
           /^[A-Za-z]{3,64}$/.test(cleanK) ||
           /^[가-힣]{2,64}$/.test(cleanK)
         );
+
+      let d04RelatedRoute =
+        d04RelatedUseRpc ? 'rpc' : 'legacy';
+      // XDIC_DEPLOY04B2G7R3_POLITE_GATE_END
 
       const { data, error } = await (async () => {
         if (!d04RelatedUseRpc) {
@@ -2718,6 +2730,7 @@ relatedSearchKeywords.forEach((keyword) => {
           d04RpcResult.error &&
           String(d04RpcResult.error.code || '') === 'PGRST202'
         ) {
+          d04RelatedRoute = 'legacy_after_pgrst202';
           return await d04RelatedLegacy();
         }
 
@@ -2742,6 +2755,28 @@ relatedSearchKeywords.forEach((keyword) => {
 
         return d04RpcResult;
       })();
+
+      // XDIC_DEPLOY04B2G7R3_TRACE_BEGIN
+      // Preview-only, restricted regression queries.
+      if (
+        process.env.VERCEL_ENV === 'preview' &&
+        [
+          '나는 책을 읽어요',
+          '그 지원자는 조건이 충족되었으므로 오늘 심사를 받아야 해요',
+          '공무용 전화'
+        ].includes(cleanQuery)
+      ) {
+        console.info('[XDIC G7R3 RELATED ROUTE]', {
+          query: cleanQuery,
+          keyword: cleanK,
+          serverSentence: isSentenceSearch,
+          politeSentence: d04RelatedKoreanPoliteSentence,
+          route: d04RelatedRoute,
+          rows: Array.isArray(data) ? data.length : null,
+          errorCode: error ? String(error.code || '') : null
+        });
+      }
+      // XDIC_DEPLOY04B2G7R3_TRACE_END
       // XDIC_DEPLOY04B2G5_RELATED_RPC_END
       // XDIC_DEPLOY03D5_ORDER_END
 
