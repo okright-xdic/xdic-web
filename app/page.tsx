@@ -2687,10 +2687,62 @@ relatedSearchKeywords.forEach((keyword) => {
           .order('id', { ascending: true });
       }
 
-      const { data, error } = await withStableEnglishWordOrder(
-        d05RelatedQuery,
-        true
-      ).limit(30);
+      // XDIC_DEPLOY04B2G5_RELATED_RPC_BEGIN
+      const d04RelatedLegacy = () =>
+        withStableEnglishWordOrder(
+          d05RelatedQuery,
+          true
+        ).limit(30);
+
+      const d04RelatedUseRpc =
+        process.env.NODE_ENV === 'production' &&
+        isSentenceSearch &&
+        (
+          /^[A-Za-z]{3,64}$/.test(cleanK) ||
+          /^[가-힣]{2,64}$/.test(cleanK)
+        );
+
+      const { data, error } = await (async () => {
+        if (!d04RelatedUseRpc) {
+          return await d04RelatedLegacy();
+        }
+
+        const d04RpcResult = await supabase.rpc(
+          'xdic_search_sentence_related_v1',
+          { p_keyword: cleanK }
+        );
+
+        // Missing REST schema entry only.
+        // Never repeat expensive SQL on timeout.
+        if (
+          d04RpcResult.error &&
+          String(d04RpcResult.error.code || '') === 'PGRST202'
+        ) {
+          return await d04RelatedLegacy();
+        }
+
+        if (
+          !d04RpcResult.error &&
+          (
+            !Array.isArray(d04RpcResult.data) ||
+            d04RpcResult.data.length > 30
+          )
+        ) {
+          return {
+            ...d04RpcResult,
+            data: null,
+            error: {
+              code: 'XDIC_RELATED_INVALID',
+              message: 'Invalid sentence related RPC response',
+              details: '',
+              hint: '',
+            },
+          };
+        }
+
+        return d04RpcResult;
+      })();
+      // XDIC_DEPLOY04B2G5_RELATED_RPC_END
       // XDIC_DEPLOY03D5_ORDER_END
 
       // XDIC_KO255_RELATED_BEGIN
