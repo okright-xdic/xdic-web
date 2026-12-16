@@ -2550,7 +2550,19 @@ relatedSearchKeywords.forEach((keyword) => {
   // 아래 단일 %keyword% 관련 검색이 동일한 관련 후보를 보강하므로,
   // keyword마다 eq + ILIKE 7종을 다시 반복하지 않습니다.
   // Exact-first가 아니면 기존 동작을 그대로 유지합니다.
-  if (!twoProSentenceExactFastHitV1) {
+  // XDIC_DEPLOY04B3A16_GATE_BEGIN
+  const dB3PoliteText = cleanQuery.trim().replace(/[.!?]+$/g, '').trim();
+  const dB3CombinedEligible =
+    process.env.NODE_ENV === 'production' &&
+    process.env.VERCEL_ENV === 'preview' &&
+    !twoProSentenceExactFastHitV1 &&
+    (isSentenceSearch || (
+      /^[\uAC00-\uD7A3]+(?:\s+[\uAC00-\uD7A3]+)+$/.test(dB3PoliteText) &&
+      /(?:\uC544\uC694|\uC5B4\uC694)$/u.test(dB3PoliteText)
+    )) &&
+    (/^[A-Za-z]{3,64}$/.test(cleanK) || /^[\uAC00-\uD7A3]{2,64}$/.test(cleanK));
+  // XDIC_DEPLOY04B3A16_GATE_END
+  if (!twoProSentenceExactFastHitV1 && !dB3CombinedEligible) {
     fallbackPromises.push(
       fetchExactPhrase(cleanK, false)
     );
@@ -2715,6 +2727,69 @@ relatedSearchKeywords.forEach((keyword) => {
       // XDIC_DEPLOY04B2G7R3_POLITE_GATE_END
 
       const { data, error } = await (async () => {
+        // XDIC_DEPLOY04B3A16_COMBINED_BEGIN
+        if (dB3CombinedEligible) {
+          d04RelatedRoute = 'combined';
+          const dB3Response = await supabase.rpc(
+            'xdic_search_sentence_combined_v1', { p_keyword: cleanK }
+          );
+          if (dB3Response.error && String(dB3Response.error.code || '') === 'PGRST202') {
+            // Missing schema entry only: restore both original paths.
+            d04RelatedRoute = 'rpc_after_combined_pgrst202';
+            console.info('[XDIC B3 A16 COMBINED]', { keyword: cleanK, route: d04RelatedRoute, errorCode: 'PGRST202' });
+            await fetchExactPhrase(cleanK, false);
+          } else {
+            xdicPerfExactBatchesV1 += 1;
+            if (dB3Response.error) {
+              console.info('[XDIC B3 A16 COMBINED]', { keyword: cleanK, route: d04RelatedRoute, errorCode: String(dB3Response.error.code || '') });
+              return { ...dB3Response, data: null };
+            }
+            const payload = dB3Response.data;
+            const caps = [10, 20, 30, 20, 10, 10, 10, 10];
+            const compareNullable = (a: number | null, b: number | null): number =>
+              a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1;
+            const validRows = (rows: any, cap: number, related: boolean): boolean => {
+              if (!Array.isArray(rows) || rows.length > cap) return false;
+              const ids = new Set<string>();
+              let prev: any = null;
+              for (const row of rows) {
+                if (!row || typeof row.id !== 'string' ||
+                    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(row.id) ||
+                    typeof row.line_text !== 'string' || !row.line_text.trim() ||
+                    !(row.category_id === null || (Number.isInteger(row.category_id) && row.category_id >= 0 && row.category_id <= 12)) ||
+                    !(row.source_order === null || Number.isSafeInteger(row.source_order)) ||
+                    ids.has(row.id) || (related && (row.category_id === null || row.category_id === 0))) return false;
+                if (prev && (compareNullable(prev.category_id, row.category_id) ||
+                    compareNullable(prev.source_order, row.source_order) ||
+                    (prev.id < row.id ? -1 : prev.id > row.id ? 1 : 0)) > 0) return false;
+                ids.add(row.id);
+                prev = row;
+              }
+              return true;
+            };
+            if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+                !Array.isArray(payload.original) || payload.original.length !== 8 ||
+                !payload.original.every((rows: any, i: number) => validRows(rows, caps[i], false)) ||
+                !validRows(payload.related, 30, true)) {
+              console.info('[XDIC B3 A16 COMBINED]', { keyword: cleanK, route: d04RelatedRoute, errorCode: 'XDIC_COMBINED_INVALID' });
+              return { ...dB3Response, data: null, error: {
+                code: 'XDIC_COMBINED_INVALID', message: 'Invalid sentence combined RPC response', details: '', hint: ''
+              }};
+            }
+            // Validate every branch before merging any data. Original branch order is retained.
+            payload.original.forEach((rows: any[], i: number) => {
+              xdic253Capture('exact8', cleanK + '#' + (i + 1), rows, null);
+              rows.forEach((item: any) => addRes(item));
+            });
+            console.info('[XDIC B3 A16 COMBINED]', {
+              keyword: cleanK, route: d04RelatedRoute,
+              exactRows: payload.original.map((rows: any[]) => rows.length), relatedRows: payload.related.length,
+              errorCode: null
+            });
+            return { ...dB3Response, data: payload.related };
+          }
+        }
+        // XDIC_DEPLOY04B3A16_COMBINED_END
         if (!d04RelatedUseRpc) {
           return await d04RelatedLegacy();
         }
