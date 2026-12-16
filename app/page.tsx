@@ -1211,6 +1211,32 @@ const isSentenceSearch =
 
   // XDIC_PERF_STAGE_SHADOW_V1: read-only timing. Does not alter searches or results.
   const xdicPerfStartedV1 = Date.now();
+
+  // XDIC_DEPLOY04B2_TIMING_BEGIN
+  // Independent Preview timing. No SQL or result changes.
+
+  const d04TimingEnabled =
+    process.env.VERCEL_ENV === 'preview' &&
+    [
+      'effort',
+      'geometric unbalance',
+      '그 지원자는 조건이 충족되었으므로 오늘 심사를 받아야 해요',
+      'The applicants are not required to be screened today because the conditions were not met.'
+    ].includes(cleanQuery) &&
+    (searchParams as Record<string, unknown>).xdic04perf === '1';
+
+  const d04TimingStarted = Date.now();
+  const d04TimingMarks: Record<string, number> = {};
+
+  const d04TimingMark = (stage: string): void => {
+    if (d04TimingEnabled) {
+      d04TimingMarks[stage] =
+        Math.max(0,Date.now()-d04TimingStarted);
+    }
+  };
+
+  // XDIC_DEPLOY04B2_TIMING_END
+
   const xdicPerfTimesV1: Record<string, number> = {};
   let xdicPerfExactBatchesV1 = 0;
   // SQL223: local-only, request-scoped timing evidence. Search logic unchanged.
@@ -1282,6 +1308,7 @@ const isSentenceSearch =
     await supabase.auth.getSession();
   } catch(e) {}
   xdicPerfMarkV1('auth');
+  d04TimingMark('auth');
 
   let results: any[] = [];
   let orangeKeys: string[] = cleanQuery ? [cleanQuery] : [];
@@ -2401,6 +2428,7 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
 
     await Promise.all(promises);
     xdicPerfMarkV1('primary');
+  d04TimingMark('primary');
 
     results = Array.from(resultsMap.values());
     // XDIC_KO253_PRIMARY_BEGIN
@@ -2887,6 +2915,7 @@ relatedSearchKeywords.forEach((keyword) => {
     }
 
     xdicPerfMarkV1('fallback');
+  d04TimingMark('fallback');
 
     if (hasExactMatch) {
       isPartialMatch = false;
@@ -3345,6 +3374,7 @@ relatedSearchKeywords.forEach((keyword) => {
 // ============================================================================
 
 xdicPerfMarkV1('before_core');
+  d04TimingMark('before_core');
 
 const isDbCorePhraseProbeCandidateV4 =
   /[가-힣]/.test(cleanQuery) &&
@@ -5316,6 +5346,7 @@ const relaxedBoundaryRegexV51 =
 }
 
 xdicPerfMarkV1('after_core');
+  d04TimingMark('after_core');
 
 if (isSentenceSearch) {
   // ------------------------------------------------------------
@@ -8160,6 +8191,7 @@ if (isSentenceSearch) {
     );
   }
   // XDIC_KO290_LO_DEV_RENDER_PROPS_END
+d04TimingMark('before_supplement');
 const r35SupplementalDictionaryRows: any[] = [];
 const r35Seen = new Set(results.map(row => row.id));
 const r35Responses = await Promise.all([...r35SupplementTasks.entries()].sort((a,b)=>a[0]-b[0]).map(async ([_,run]) => {
@@ -8171,8 +8203,19 @@ for (const rows of r35Responses) for (const row of rows) {
   r35Seen.add(row.id); r35SupplementalDictionaryRows.push(row);
 }
 
+  d04TimingMark('final');
+
   return (
     <>
+      {d04TimingEnabled && (
+        <span hidden data-xdic04perf={JSON.stringify({
+          marks: d04TimingMarks,
+          sentence: isSentenceSearch,
+          rawRows: results.length,
+          supplementalRows: r35SupplementalDictionaryRows.length,
+          relatedFailures: xdic255RelatedFailures.length
+        })} />
+      )}
       {xdic290mn23Enabled && (
         <span hidden data-xdic290mn23-status={xdic290mn23Status}
           data-xdic290mn23-raw={xdic290mn23Raw}
