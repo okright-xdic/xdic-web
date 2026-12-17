@@ -2186,6 +2186,29 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
       }));
       return outcome;
     };
+    // XDIC_F16IR24_CAP2_BEGIN: request-local FIFO, combined RPC only.
+    let f16r24Active = 0;
+    const f16r24Waiters: Array<() => void> = [];
+    const f16r24RunCombined = async (keyword: string): Promise<F16R23Outcome> => {
+      const queuedAt = Date.now();
+      if (f16r24Active < 2) {
+        f16r24Active++;
+      } else {
+        await new Promise<void>(resolve => f16r24Waiters.push(resolve));
+      }
+      try {
+        if (f16r15Enabled) console.info('[XDIC F16IR24 CAP2]', JSON.stringify({
+          probeId: f16r15ProbeId, keyword, queueWaitMs: Date.now() - queuedAt,
+          activeSlots: f16r24Active, cap: 2,
+        }));
+        return await f16r23FetchCombined(keyword);
+      } finally {
+        const next = f16r24Waiters.shift();
+        if (next) next();
+        else f16r24Active--;
+      }
+    };
+    // XDIC_F16IR24_CAP2_END
     // XDIC_F16IR23_COMBINED_V2_END
 
     const fetchExactPhrase = async (qStr: string, isExactPriority: boolean = false,
@@ -2717,7 +2740,7 @@ relatedSearchKeywords.forEach((keyword) => {
     isSentenceSearch && !twoProSentenceExactFastHitV1 &&
     cleanQuery === 'The applicant is required to be screened today.' &&
     ['applicant', 'required', 'screened', 'today'].includes(cleanK)
-      ? f16r23FetchCombined(cleanK)
+      ? f16r24RunCombined(cleanK)
       : undefined;
 
   // Exact-first가 실제 정확 일치를 잡은 문장에서는
