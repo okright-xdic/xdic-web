@@ -471,6 +471,20 @@ const rotateResults = (items: any[], keyword: string, allSearchKeywords: string[
         const idB = String(b.id ?? '');
         return idA < idB ? -1 : idA > idB ? 1 : 0;
       })
+    : process.env.VERCEL_ENV === 'preview' &&
+      keyword.trim() === 'The applicant is required to be screened today.'
+      // XDIC_F16IR21_TIE_PILOT: fixed English sentence only.
+      ? [...items].sort((a, b) => {
+          const ca = Number(a.category_id ?? 12);
+          const cb = Number(b.category_id ?? 12);
+          if (ca !== cb) return ca - cb;
+          const oa = a.source_order == null ? Number.MAX_SAFE_INTEGER : Number(a.source_order);
+          const ob = b.source_order == null ? Number.MAX_SAFE_INTEGER : Number(b.source_order);
+          if (oa !== ob) return oa - ob;
+          const ia = String(a.id ?? '');
+          const ib = String(b.id ?? '');
+          return ia < ib ? -1 : ia > ib ? 1 : 0;
+        })
     : items;
   const itemsWithIndex = stableWordItems.map((item, idx) => ({ ...item, _db_index: idx }));
   // XDIC_SEARCH_ORDER102_END
