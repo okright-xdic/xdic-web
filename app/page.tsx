@@ -2719,10 +2719,30 @@ relatedSearchKeywords.forEach((keyword) => {
           return await d04RelatedLegacy();
         }
 
-        const d04RpcResult = await supabase.rpc(
-          'xdic_search_sentence_related_v1',
+        const d04UseRelatedV2 =
+          process.env.VERCEL_ENV === 'preview' &&
+          /^[\uAC00-\uD7A3]{2,64}$/u.test(cleanK);
+
+        let d04RpcResult = await supabase.rpc(
+          d04UseRelatedV2
+            ? 'xdic_search_sentence_related_v2'
+            : 'xdic_search_sentence_related_v1',
           { p_keyword: cleanK }
         );
+
+        if (d04UseRelatedV2) {
+          console.info('[XDIC B3 F16 RELATED V2]', JSON.stringify({
+            route: 'related_v2_preview',
+            errorCode: d04RpcResult.error?.code || null,
+          }));
+
+          if (String(d04RpcResult.error?.code || '') === 'PGRST202') {
+            d04RpcResult = await supabase.rpc(
+              'xdic_search_sentence_related_v1',
+              { p_keyword: cleanK }
+            );
+          }
+        }
 
         // Missing REST schema entry only.
         // Never repeat expensive SQL on timeout.
