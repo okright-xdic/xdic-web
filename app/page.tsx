@@ -1341,6 +1341,31 @@ const isSentenceSearch =
 
   const promises: Promise<void>[] = [];
   const resultsMap = new Map();
+  // XDIC_F16IR22_FALLBACK_LIMIT_BEGIN
+  let f16r22FallbackActive = false;
+  let f16r22Slots = 0;
+  let f16r22Peak = 0;
+  let f16r22Started = 0;
+  let f16r22Finished = 0;
+  const f16r22Waiters: Array<() => void> = [];
+  const f16r22Run = async <T,>(job: () => PromiseLike<T>): Promise<T> => {
+    if (f16r22Slots >= 8) {
+      await new Promise<void>(resolve => f16r22Waiters.push(resolve));
+    } else {
+      f16r22Slots++;
+      f16r22Peak = Math.max(f16r22Peak, f16r22Slots);
+    }
+    f16r22Started++;
+    try {
+      return await job();
+    } finally {
+      f16r22Finished++;
+      const next = f16r22Waiters.shift();
+      if (next) next();
+      else f16r22Slots--;
+    }
+  };
+  // XDIC_F16IR22_FALLBACK_LIMIT_END
 const r35SupplementTasks = new Map<number, () => Promise<any>>();
   // XDIC_KO286B_SHADOW_STATE_BEGIN
   // Local development telemetry only: no SQL, resultsMap, ranking or UI changes.
@@ -2132,7 +2157,9 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
         const res = await Promise.all(queries.map(async (p, patternIndex) => {
             const xdic223Started = isSentenceSearch && process.env.NODE_ENV !== 'production' ? Date.now() : 0;
             try {
-                const xdic223Result = await p;
+                const xdic223Result = f16r22FallbackActive
+                    ? await f16r22Run(() => p)
+                    : await p;
                 if (xdic223Started) {
                     xdicSql223.push({
                         stage: xdic223Stage,
@@ -2502,6 +2529,8 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
 
     if ((!hasExactMatch || results.length < 20) && results.length < 50) {
       const fallbackPromises: Promise<void>[] = [];
+      f16r22FallbackActive = process.env.VERCEL_ENV === 'preview' &&
+        cleanQuery === 'The applicant is required to be screened today.';
       
       if (wordCount === 1 && bestSplit) {
         isSplitModeActive = true; 
@@ -2801,7 +2830,7 @@ relatedSearchKeywords.forEach((keyword) => {
         d04RelatedUseRpc ? 'rpc' : 'legacy';
       // XDIC_DEPLOY04B2G7R3_POLITE_GATE_END
 
-      const { data, error } = await (async () => {
+      const d04RelatedExecute = async () => {
         if (!d04RelatedUseRpc) {
           return await d04RelatedLegacy();
         }
@@ -2861,7 +2890,10 @@ relatedSearchKeywords.forEach((keyword) => {
         }
 
         return d04RpcResult;
-      })();
+      };
+      const { data, error } = f16r22FallbackActive
+        ? await f16r22Run(d04RelatedExecute)
+        : await d04RelatedExecute();
 
       // XDIC_DEPLOY04B2G7R3_TRACE_BEGIN
       // Preview-only, restricted regression queries.
@@ -3089,6 +3121,14 @@ relatedSearchKeywords.forEach((keyword) => {
       }
     }
 
+    if (f16r22FallbackActive && f16r15Enabled) {
+      console.info('[XDIC F16IR22 LIMIT]', JSON.stringify({
+        probeId: f16r15ProbeId, limit: 8, peak: f16r22Peak,
+        started: f16r22Started, finished: f16r22Finished,
+        pending: f16r22Waiters.length, slots: f16r22Slots
+      }));
+    }
+    f16r22FallbackActive = false;
     xdicPerfMarkV1('fallback');
 
     if (hasExactMatch) {
