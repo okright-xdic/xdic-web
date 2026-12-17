@@ -2112,7 +2112,84 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
     };
 // XDIC_DEPLOY02IR1_RPC_END
 
-    const fetchExactPhrase = async (qStr: string, isExactPriority: boolean = false) => {
+    // XDIC_F16IR23_COMBINED_V2_BEGIN: request-local, fixed Preview pilot.
+    type F16R23Error = { code: string; message: string; details: string; hint: string };
+    type F16R23Outcome =
+      | { kind: 'ok'; original: any[][]; related: any[] }
+      | { kind: 'missing' }
+      | { kind: 'failed'; error: F16R23Error };
+
+    const f16r23Error = (err: any): F16R23Error => ({
+      code: String(err?.code || 'XDIC_COMBINED_V2_ERROR'),
+      message: String(err?.message || err || 'Combined v2 request failed'),
+      details: String(err?.details || ''),
+      hint: String(err?.hint || ''),
+    });
+
+    const f16r23ValidPayload = (payload: any): boolean => {
+      const caps = [10, 20, 30, 20, 10, 10, 10, 10];
+      if (!payload || !Array.isArray(payload.original) ||
+          payload.original.length !== 8 || !Array.isArray(payload.related)) return false;
+      const validBranch = (branch: any, cap: number, related: boolean): boolean => {
+        if (!Array.isArray(branch) || branch.length > cap) return false;
+        const ids = new Set<string>();
+        for (const row of branch) {
+          if (!row || !['id', 'category_id', 'source_order', 'line_text', 'line_hash', 'created_at']
+                .every(key => Object.prototype.hasOwnProperty.call(row, key)) ||
+              typeof row.id !== 'string' ||
+              !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.id) ||
+              typeof row.line_text !== 'string' ||
+              !(row.category_id === null || (Number.isInteger(row.category_id) &&
+                row.category_id >= 0 && row.category_id <= 12)) ||
+              !(row.source_order === null || Number.isSafeInteger(row.source_order)) ||
+              (related && (row.category_id === null || row.category_id === 0)) ||
+              ids.has(row.id)) return false;
+          ids.add(row.id);
+        }
+        return true;
+      };
+      return caps.every((cap, index) => validBranch(payload.original[index], cap, false)) &&
+        validBranch(payload.related, 30, true);
+    };
+
+    const f16r23FetchCombined = async (keyword: string): Promise<F16R23Outcome> => {
+      const started = Date.now();
+      let outcome: F16R23Outcome;
+      try {
+        const { data, error } = await supabase.rpc(
+          'xdic_search_sentence_combined_v2', { p_keyword: keyword }
+        );
+        if (error) {
+          outcome = error.code === 'PGRST202'
+            ? { kind: 'missing' }
+            : { kind: 'failed', error: f16r23Error(error) };
+        } else if (!f16r23ValidPayload(data)) {
+          outcome = { kind: 'failed', error: f16r23Error({
+            code: 'XDIC_COMBINED_V2_INVALID', message: 'Invalid combined v2 payload'
+          }) };
+        } else {
+          outcome = { kind: 'ok', original: data.original, related: data.related };
+        }
+      } catch (error) {
+        outcome = { kind: 'failed', error: f16r23Error(error) };
+      }
+      console.info('[XDIC F16IR23 COMBINED V2]', JSON.stringify({
+        probeId: f16r15ProbeId, keyword, elapsedMs: Date.now() - started,
+        status: outcome.kind,
+        errorCode: outcome.kind === 'failed' ? outcome.error.code :
+          outcome.kind === 'missing' ? 'PGRST202' : null,
+        originalRows: outcome.kind === 'ok' ? outcome.original.map(rows => rows.length) : null,
+        relatedRows: outcome.kind === 'ok' ? outcome.related.length : null,
+        originalIds: outcome.kind === 'ok' ? outcome.original.map(rows => rows.map(row => row.id)) : null,
+        relatedIds: outcome.kind === 'ok' ? outcome.related.map(row => row.id) : null,
+        combinedRequests: 1,
+      }));
+      return outcome;
+    };
+    // XDIC_F16IR23_COMBINED_V2_END
+
+    const fetchExactPhrase = async (qStr: string, isExactPriority: boolean = false,
+      f16r23Shared?: Promise<F16R23Outcome>) => {
         if (!qStr) return;
         xdicPerfExactBatchesV1 += 1;
         const queries = [
@@ -2129,7 +2206,13 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
         const f16r15DirectStarted =
           f16r15Enabled ? Date.now() : 0;
         const xdic223Stage = xdicPerfTimesV1.primary === undefined ? 'primary' : 'fallback';
-        const res = await Promise.all(queries.map(async (p, patternIndex) => {
+        const f16r23Outcome = f16r23Shared ? await f16r23Shared : null;
+        const f16r23Handled = f16r23Outcome !== null && f16r23Outcome.kind !== 'missing';
+        const res = f16r23Outcome?.kind === 'ok'
+          ? f16r23Outcome.original.map(data => ({ data, error: null }))
+          : f16r23Outcome?.kind === 'failed'
+          ? queries.map(() => ({ data: null, error: f16r23Outcome.error }))
+          : await Promise.all(queries.map(async (p, patternIndex) => {
             const xdic223Started = isSentenceSearch && process.env.NODE_ENV !== 'production' ? Date.now() : 0;
             try {
                 const xdic223Result = await p;
@@ -2158,7 +2241,7 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
         if (f16r15Enabled) {
           f16r15Direct.push({
             keyword: qStr,
-            requests: queries.length,
+            requests: f16r23Handled ? 0 : queries.length,
             elapsedMs: Date.now() - f16r15DirectStarted,
             returnedRows: res.map(r =>
               Array.isArray(r?.data) ? r.data.length : null
@@ -2627,13 +2710,23 @@ relatedSearchKeywords.forEach((keyword) => {
     return;
   }
 
+  // Fixed Preview pilot only; never start combined on an exact-first hit.
+  const f16r23Shared =
+    process.env.NODE_ENV === 'production' &&
+    process.env.VERCEL_ENV === 'preview' &&
+    isSentenceSearch && !twoProSentenceExactFastHitV1 &&
+    cleanQuery === 'The applicant is required to be screened today.' &&
+    ['applicant', 'required', 'screened', 'today'].includes(cleanK)
+      ? f16r23FetchCombined(cleanK)
+      : undefined;
+
   // Exact-first가 실제 정확 일치를 잡은 문장에서는
   // 아래 단일 %keyword% 관련 검색이 동일한 관련 후보를 보강하므로,
   // keyword마다 eq + ILIKE 7종을 다시 반복하지 않습니다.
   // Exact-first가 아니면 기존 동작을 그대로 유지합니다.
   if (!twoProSentenceExactFastHitV1) {
     fallbackPromises.push(
-      fetchExactPhrase(cleanK, false)
+      fetchExactPhrase(cleanK, false, f16r23Shared)
     );
   }
 
@@ -2804,6 +2897,19 @@ relatedSearchKeywords.forEach((keyword) => {
       const { data, error } = await (async () => {
         if (!d04RelatedUseRpc) {
           return await d04RelatedLegacy();
+        }
+
+        if (f16r23Shared) {
+          const combined = await f16r23Shared;
+          if (combined.kind === 'ok') {
+            d04RelatedRoute = 'combined_v2_shared';
+            return { data: combined.related, error: null };
+          }
+          if (combined.kind === 'failed') {
+            d04RelatedRoute = 'combined_v2_error';
+            return { data: null, error: combined.error };
+          }
+          // PGRST202 only: use the original related RPC/legacy route.
         }
 
         const d04UseRelatedV2 =
