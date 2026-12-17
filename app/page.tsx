@@ -1210,6 +1210,35 @@ const isSentenceSearch =
   });
 
   // XDIC_PERF_STAGE_SHADOW_V1: read-only timing. Does not alter searches or results.
+  // XDIC_F16IR15_TELEMETRY_BEGIN
+  const f16r15ProbeId = String(
+    (searchParams as { f16diag?: string }).f16diag || ''
+  );
+
+  const f16r15Enabled =
+    process.env.VERCEL_ENV === 'preview' &&
+    /^[a-f0-9]{32}$/i.test(f16r15ProbeId) &&
+    [
+      'digital',
+      'effort',
+      'geometric unbalance',
+      'additional screening',
+      '공무용 전화',
+      '나는 책을 읽어요',
+      '그 지원자는 오늘 심사를 받아야 해요',
+      'The applicant is required to be screened today.'
+    ].includes(cleanQuery);
+
+  const f16r15Started = f16r15Enabled ? Date.now() : 0;
+
+  const f16r15Stages: Record<string, number> = {};
+
+  const f16r15ExactRpc: Array<Record<string, unknown>> = [];
+  const f16r15Direct: Array<Record<string, unknown>> = [];
+  const f16r15Related: Array<Record<string, unknown>> = [];
+
+  let f16r15RelatedStartedCount = 0;
+  // XDIC_F16IR15_TELEMETRY_STATE_END
   const xdicPerfStartedV1 = Date.now();
   const xdicPerfTimesV1: Record<string, number> = {};
   let xdicPerfExactBatchesV1 = 0;
@@ -1273,6 +1302,9 @@ const isSentenceSearch =
   }> = [];
 
   const xdicPerfMarkV1 = (stage: string): void => {
+    if (f16r15Enabled) {
+      f16r15Stages[stage] = Date.now() - f16r15Started;
+    }
     if (process.env.NODE_ENV !== 'production') {
       xdicPerfTimesV1[stage] = Date.now() - xdicPerfStartedV1;
     }
@@ -1937,6 +1969,8 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
         return true;
       };
 
+      const f16r15ExactRpcStarted =
+        f16r15Enabled ? Date.now() : 0;
       let validated: {
         original: any[][];
         supplemental: any[][];
@@ -2018,6 +2052,13 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
         if (timer !== undefined) clearTimeout(timer);
       }
 
+      if (f16r15Enabled) {
+        f16r15ExactRpc.push({
+          keyword: qStr,
+          elapsedMs: Date.now() - f16r15ExactRpcStarted,
+          validated: Boolean(validated)
+        });
+      }
       if (!validated) {
         return fetchExactPhrase(qStr, isExactPriority);
       }
@@ -2071,6 +2112,8 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
             supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr}!%`).limit(10)
         ].map((queryBuilder) => withStableEnglishWordOrder(queryBuilder));
         
+        const f16r15DirectStarted =
+          f16r15Enabled ? Date.now() : 0;
         const xdic223Stage = xdicPerfTimesV1.primary === undefined ? 'primary' : 'fallback';
         const res = await Promise.all(queries.map(async (p, patternIndex) => {
             const xdic223Started = isSentenceSearch && process.env.NODE_ENV !== 'production' ? Date.now() : 0;
@@ -2098,6 +2141,19 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
             }
         }));
         
+        if (f16r15Enabled) {
+          f16r15Direct.push({
+            keyword: qStr,
+            requests: queries.length,
+            elapsedMs: Date.now() - f16r15DirectStarted,
+            returnedRows: res.map(r =>
+              Array.isArray(r?.data) ? r.data.length : null
+            ),
+            reportedErrors: res.filter(r =>
+              r && 'error' in r && Boolean(r.error)
+            ).length
+          });
+        }
 if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr === safeExactQuery && /^[A-Za-z]{3,25}$/.test(qStr)) {
   const caps = [10,20,30,20,10,10,10,10];
   const builders = [async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').eq('line_text', qStr).or("category_id.neq.0,category_id.is.null").limit(10)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `${qStr} %`).or("category_id.neq.0,category_id.is.null").limit(20)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr} %`).or("category_id.neq.0,category_id.is.null").limit(30)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr}`).or("category_id.neq.0,category_id.is.null").limit(20)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr}.%`).or("category_id.neq.0,category_id.is.null").limit(10)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr},%`).or("category_id.neq.0,category_id.is.null").limit(10)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr}?%`).or("category_id.neq.0,category_id.is.null").limit(10)),async () => await withStableEnglishWordOrder(supabase.from('dictionary_lines').select('*').ilike('line_text', `% ${qStr}!%`).or("category_id.neq.0,category_id.is.null").limit(10))];
@@ -2578,6 +2634,12 @@ relatedSearchKeywords.forEach((keyword) => {
     }
     // XDIC_KO290_JI_SERIAL_WAIT_END
     // XDIC_KO286B_SHADOW_TIMER_BEGIN: all related-ILIKE calls, including non-sentence queries.
+    const f16r15RelatedStarted =
+      f16r15Enabled ? Date.now() : 0;
+
+    if (f16r15Enabled) {
+      f16r15RelatedStartedCount += 1;
+    }
     const xdic286bStarted = process.env.NODE_ENV === 'development' ? Date.now() : 0;
     // XDIC_KO286B_SHADOW_TIMER_END
     const xdic223RelatedStarted = isSentenceSearch && process.env.NODE_ENV !== 'production' ? Date.now() : 0;
@@ -2797,6 +2859,15 @@ relatedSearchKeywords.forEach((keyword) => {
         });
       }
       // XDIC_DEPLOY04B2G7R3_TRACE_END
+      if (f16r15Enabled) {
+        f16r15Related.push({
+          keyword: cleanK,
+          route: d04RelatedRoute,
+          elapsedMs: Date.now() - f16r15RelatedStarted,
+          rows: Array.isArray(data) ? data.length : null,
+          errorCode: error ? String(error.code || '') : null
+        });
+      }
       // XDIC_DEPLOY04B2G5_RELATED_RPC_END
       // XDIC_DEPLOY03D5_ORDER_END
 
@@ -7068,6 +7139,55 @@ if (isSentenceSearch) {
   }
   // XDIC_KO253_FINAL_END
 
+  if (f16r15Enabled) {
+    try {
+      const f16r15Ids = results.map(
+        (row: any) => String(row?.id ?? '')
+      );
+
+      xdicPerfWriteToFileV2(
+        '[XDIC F16IR15 TELEMETRY]',
+        JSON.stringify({
+          probeId: f16r15ProbeId,
+          query: cleanQuery,
+
+          elapsedAtCheckpointMs:
+            Date.now() - f16r15Started,
+
+          stageCumulativeMs: f16r15Stages,
+
+          exactRpcRuns: f16r15ExactRpc,
+          directBatches: f16r15Direct,
+
+          observedDirectPatternRequests:
+            f16r15Direct.reduce(
+              (sum, item) =>
+                sum + Number(item.requests || 0),
+              0
+            ),
+
+          relatedStarted: f16r15RelatedStartedCount,
+          relatedCompleted: f16r15Related.length,
+          relatedEvents: f16r15Related,
+
+          observedResultCount: results.length,
+
+          duplicateIds:
+            f16r15Ids.length -
+            new Set(f16r15Ids).size,
+
+          relatedFailureCount:
+            xdic255RelatedFailures.length,
+
+          diagnosticOnly: true
+        })
+      );
+
+    } catch (_f16r15TelemetryError) {
+      // Do not change the normal result path.
+    }
+  }
+  // XDIC_F16IR15_TELEMETRY_END
   // XDIC_KO290_IE_FINAL_RENDER_AUDIT_BEGIN
   // Diagnostics only: fixed CORE sentence, dev-only, explicit HK/HS matching tokens.
   // Records the final props at the render boundary; never changes results or SQL.
