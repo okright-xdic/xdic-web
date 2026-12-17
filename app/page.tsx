@@ -2214,9 +2214,20 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
       // XDIC_DEPLOY03D5E1R3_COMPACT_BEGIN
       if (safeExactQuery !== safeNoSpaceQuery && safeNoSpaceQuery.length >= 2) {
         if (
+          // XDIC_F16IR20_COMPACT_BEGIN
+          (
+            process.env.VERCEL_ENV === 'preview' &&
+            isSentenceSearch &&
+            /^[A-Za-z]+(?:[ \t]+[A-Za-z]+){2,}$/.test(safeExactQuery) &&
+            /^[A-Za-z]{3,128}$/.test(safeNoSpaceQuery) &&
+            safeExactQuery.replace(/[ \t]+/g, '') === safeNoSpaceQuery
+          ) ||
+          (
+          // XDIC_F16IR20_COMPACT_END
           !isSentenceSearch &&
           /^[A-Za-z]+[ \t]+[A-Za-z]+$/.test(cleanQuery) &&
           /^[A-Za-z]+$/.test(safeNoSpaceQuery)
+          )
         ) {
           promises.push((async () => {
             let runOriginalCompactExact8 = true;
