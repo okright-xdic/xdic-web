@@ -439,7 +439,7 @@ const selectSentenceRelatedResults = (
   return selected;
 };
 
-const rotateResults = (items: any[], keyword: string, allSearchKeywords: string[], flexStr: string, isSplitMode: boolean = false) => {
+const rotateResults = (items: any[], keyword: string, allSearchKeywords: string[], flexStr: string, isSplitMode: boolean = false, f16r27StableTie: boolean = false) => {
   if (!items || items.length === 0) return [];
   const lowerKeywordNoSpace = keyword.trim().toLowerCase().replace(/\s+/g, '');
   // XDIC_SEARCH_ORDER102_BEGIN: stable tie order for English single-word queries only.
@@ -472,7 +472,16 @@ const rotateResults = (items: any[], keyword: string, allSearchKeywords: string[
         return idA < idB ? -1 : idA > idB ? 1 : 0;
       })
     : process.env.VERCEL_ENV === 'preview' &&
-      keyword.trim() === 'The applicant is required to be screened today.'
+      (
+        keyword.trim() === 'The applicant is required to be screened today.' ||
+        // XDIC_F16IR27_TIE_AB: explicit Preview B gate, four exact queries only.
+        (process.env.NODE_ENV === 'production' && f16r27StableTie && [
+          'I plan to go',
+          'I want to go home.',
+          'The applicant is required to be screened tomorrow.',
+          'She is likely to arrive tomorrow.'
+        ].includes(keyword.trim()))
+      )
       // XDIC_F16IR21_TIE_PILOT: fixed English sentence only.
       ? [...items].sort((a, b) => {
           const ca = Number(a.category_id ?? 12);
@@ -1250,6 +1259,23 @@ const isSentenceSearch =
       : 'off';
   // XDIC_F16IR26_CONTROLLED_AB_END
 
+  // XDIC_F16IR27_CONTROLLED_TIE_BEGIN
+  // Separate token: A and B both keep the original R26-off retrieval path.
+  const f16r27Token = /^f16a27b0([ab])[a-f0-9]{23}$/i.exec(f16r15ProbeId);
+  const f16r27Mode =
+    process.env.NODE_ENV === 'production' &&
+    process.env.VERCEL_ENV === 'preview' &&
+    isSentenceSearch && f16r26EligibleQuery &&
+    /^[A-Za-z]+(?: [A-Za-z]+){2,}\.?$/.test(cleanQuery) &&
+    cleanQuery.length <= 128 &&
+    !String((searchParams as { app?: string }).app || '') &&
+    f16r27Token
+      ? f16r27Token[1].toLowerCase()
+      : 'off';
+  let f16r27CandidateCount: number | null = null;
+  let f16r27CandidateSetSha256: string | null = null;
+  // XDIC_F16IR27_CONTROLLED_TIE_END
+
   const f16r15Enabled =
     process.env.VERCEL_ENV === 'preview' &&
     /^[a-f0-9]{32}$/i.test(f16r15ProbeId) &&
@@ -1262,7 +1288,7 @@ const isSentenceSearch =
       '나는 책을 읽어요',
       '그 지원자는 오늘 심사를 받아야 해요',
       'The applicant is required to be screened today.'
-    ].includes(cleanQuery) || f16r26Mode !== 'off');
+    ].includes(cleanQuery) || f16r26Mode !== 'off' || f16r27Mode !== 'off');
 
   const f16r15Started = f16r15Enabled ? Date.now() : 0;
 
@@ -3499,7 +3525,7 @@ relatedSearchKeywords.forEach((keyword) => {
           cleanQuery,
           rankingSearchKeywordsV6,
           flexStr,
-          isSplitModeActive
+          isSplitModeActive, f16r27Mode === 'b'
         );
       xdic253Capture('ko260-rotate-main-after', cleanQuery, results);
       // XDIC_KO290_AG_OUTPUT_BEGIN: deterministic input order comparison; never renders.
@@ -3903,7 +3929,7 @@ if (isDbCorePhraseProbeCandidateV4) {
               ? twoProCoreSearchKeywordsV6
               : allSearchKeywords,
             flexStr,
-            !!bestSplit
+            !!bestSplit, f16r27Mode === 'b'
           );
         xdic253Capture('ko260-rotate-contiguous-after', cleanQuery, results);
         // XDIC_KO260_ROTATE_CONTIGUOUS_END
@@ -4310,7 +4336,7 @@ if (isDbCorePhraseProbeCandidateV4) {
                 ? twoProCoreSearchKeywordsV6
                 : allSearchKeywords,
               flexStr,
-              !!bestSplit
+              !!bestSplit, f16r27Mode === 'b'
             );
           xdic253Capture('ko260-rotate-semantic-family-after', cleanQuery, results);
           // XDIC_KO260_ROTATE_SEMANTIC_FAMILY_END
@@ -4990,7 +5016,7 @@ if (isDbCorePhraseProbeCandidateV4) {
           ? twoProCoreSearchKeywordsV6
           : allSearchKeywords,
         flexStr,
-        !!bestSplit
+        !!bestSplit, f16r27Mode === 'b'
       );
     xdic253Capture('ko260-rotate-exact-and-after', cleanQuery, results);
     // XDIC_KO260_ROTATE_EXACT_AND_END
@@ -5685,7 +5711,7 @@ const relaxedBoundaryRegexV51 =
           ? twoProCoreSearchKeywordsV6
           : allSearchKeywords,
         flexStr,
-        !!bestSplit
+        !!bestSplit, f16r27Mode === 'b'
       );
     xdic253Capture('ko260-rotate-relaxed-after', cleanQuery, results);
     // XDIC_KO260_ROTATE_RELAXED_END
@@ -5731,6 +5757,20 @@ if (isSentenceSearch) {
     results
   );
 
+  // XDIC_F16IR27_PRESELECT_AUDIT: same candidate-set fingerprint in A/B.
+  // Read-only, no SQL, no result changes; a logging failure cannot affect search.
+  if (f16r27Mode !== 'off') {
+    try {
+      const { createHash } = await import('node:crypto');
+      const ids = results.map((row: any) => String(row?.id ?? '')).sort();
+      f16r27CandidateCount = ids.length;
+      f16r27CandidateSetSha256 = createHash('sha256')
+        .update(JSON.stringify(ids), 'utf8').digest('hex');
+    } catch {
+      f16r27CandidateCount = null;
+      f16r27CandidateSetSha256 = null;
+    }
+  }
   const currentSelected =
     selectSentenceRelatedResults(results);
 
@@ -7400,6 +7440,12 @@ if (isSentenceSearch) {
           observedResultCount: results.length,
           ...(f16r26Mode !== 'off' ? {
             f16r26Mode,
+            observedResultIds: f16r15Ids
+          } : {}),
+          ...(f16r27Mode !== 'off' ? {
+            f16r27Mode,
+            f16r27CandidateCount,
+            f16r27CandidateSetSha256,
             observedResultIds: f16r15Ids
           } : {}),
 
