@@ -2305,14 +2305,19 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
     // 단어·전문용어 검색은 기존 경로를 그대로 유지합니다.
     // ============================================================
     let twoProSentenceExactFastHitV1 = false;
+    // XDIC_F16IR25_EXACT_MISS_BEGIN
+    let f16r25ExactMissConfirmed = false;
+    // XDIC_F16IR25_EXACT_MISS_END
 
     if (isSentenceSearch && safeExactQuery) {
       try {
-        const { data, error } = await supabase
+        const { data, error, status } = await supabase
           .from('dictionary_lines')
           .select('*')
           .eq('line_text', safeExactQuery)
           .limit(10);
+        f16r25ExactMissConfirmed = error === null && status === 200 &&
+          Array.isArray(data) && data.length === 0;
 
         if (!error && Array.isArray(data) && data.length > 0) {
           twoProSentenceExactFastHitV1 = true;
@@ -2329,7 +2334,49 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
     }
 
     if (!twoProSentenceExactFastHitV1) {
-      promises.push(fetchPrimaryExactPhraseD02IR1(safeExactQuery, true));
+      // XDIC_F16IR25_PRIMARY_EXISTENCE_BEGIN
+      if (process.env.NODE_ENV === 'production' &&
+          process.env.VERCEL_ENV === 'preview' &&
+          isSentenceSearch && f16r25ExactMissConfirmed &&
+          cleanQuery === 'The applicant is required to be screened today.' &&
+          safeExactQuery === 'The applicant is required to be screened today') {
+        promises.push((async () => {
+          const f16r25Started = f16r15Enabled ? Date.now() : 0;
+          let f16r25Status = 'invalid';
+          try {
+            const f16r25Probe = await supabase
+              .from('dictionary_lines')
+              .select('id')
+              .ilike('line_text', `%${safeExactQuery}%`)
+              .limit(1);
+            if (f16r25Probe?.error === null && f16r25Probe.status === 200 &&
+                Array.isArray(f16r25Probe.data)) {
+              f16r25Status = f16r25Probe.data.length === 0 ? 'empty' : 'hit';
+            } else if (f16r25Probe?.error) {
+              f16r25Status = 'error';
+            }
+          } catch {
+            f16r25Status = 'thrown';
+          }
+          if (f16r15Enabled) {
+            try {
+              console.info('[XDIC F16IR25 PRIMARY EXISTENCE]', JSON.stringify({
+                probeId: f16r15ProbeId, keyword: safeExactQuery,
+                status: f16r25Status, elapsedMs: Date.now() - f16r25Started,
+                probeRequests: 1, skippedDirectPatternRequests: f16r25Status === 'empty' ? 8 : 0
+              }));
+            } catch {
+              // Diagnostic output never changes the original search path.
+            }
+          }
+          if (f16r25Status !== 'empty') {
+            await fetchPrimaryExactPhraseD02IR1(safeExactQuery, true);
+          }
+        })());
+      } else {
+        promises.push(fetchPrimaryExactPhraseD02IR1(safeExactQuery, true));
+      }
+      // XDIC_F16IR25_PRIMARY_EXISTENCE_END
       
       // XDIC_DEPLOY03D5E1R3_COMPACT_BEGIN
       if (safeExactQuery !== safeNoSpaceQuery && safeNoSpaceQuery.length >= 2) {
