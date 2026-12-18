@@ -1276,6 +1276,57 @@ const isSentenceSearch =
   let f16r27CandidateSetSha256: string | null = null;
   // XDIC_F16IR27_CONTROLLED_TIE_END
 
+  // XDIC_F16IR28_CONTROLLED_COMBINED_BEGIN
+  // A and B share R27 stable ordering and R26-off retrieval. Only B may use combined v2.
+  const f16r28Token = /^f16a28b0([ab])[a-f0-9]{23}$/i.exec(f16r15ProbeId);
+  const f16r28Mode =
+    process.env.NODE_ENV === 'production' &&
+    process.env.VERCEL_ENV === 'preview' &&
+    isSentenceSearch && f16r26EligibleQuery &&
+    /^[A-Za-z]+(?: [A-Za-z]+){2,}\.?$/.test(cleanQuery) &&
+    cleanQuery.length <= 128 &&
+    !String((searchParams as { app?: string }).app || '') &&
+    f16r28Token
+      ? f16r28Token[1].toLowerCase()
+      : 'off';
+  const f16r28StableTie = f16r27Mode === 'b' || f16r28Mode !== 'off';
+  const f16r28ExpectedKeywords: Record<string, readonly string[]> = f16r28Mode === 'off' ? {} : {
+    'I plan to go': ['plan'],
+    'I want to go home.': ['want', 'home'],
+    'The applicant is required to be screened tomorrow.': ['applicant', 'required', 'screened', 'tomorrow'],
+    'She is likely to arrive tomorrow.': ['likely', 'arrive', 'tomorrow']
+  };
+  let f16r28KeywordCohortMatch: boolean | null = null;
+  let f16r28AuditCaptureFailed = false;
+  let f16r28CandidateContentSha256: string | null = null;
+  let f16r28CandidateRankSha256: string | null = null;
+  const f16r28Batches: Array<{ stage: string; keyword: string; rows: Array<string[] | null> }> = [];
+  // Snapshots only: no raw rows in the log, no mutation of fetched rows.
+  const f16r28RawRow = (row: any) => [
+    row?.id ?? null, row?.category_id ?? null, row?.source_order ?? null,
+    row?.line_text ?? null, row?.line_hash ?? null, row?.created_at ?? null
+  ];
+  const f16r28RankRow = (row: any) => [
+    ...f16r28RawRow(row), row?.is_exact_priority ?? null,
+    row?.split_type ?? null, row?.split_keyword ?? null,
+    row?._twoProDbPriority ?? null, row?._twoProDbMatch ?? null,
+    row?._twoProDbExactAndCount ?? null, row?._twoProDbExactAndWeight ?? null,
+    row?._matchCount ?? null, row?._maxMatchedLen ?? null, row?._db_index ?? null
+  ];
+  const f16r28Capture = (stage: string, keyword: string, branches: any[]) => {
+    if (f16r28Mode === 'off') return;
+    try {
+      f16r28Batches.push({
+        stage, keyword,
+        rows: branches.map(branch => branch?.error || !Array.isArray(branch?.data)
+          ? null : branch.data.map((row: any) => JSON.stringify(f16r28RawRow(row))).sort())
+      });
+    } catch {
+      f16r28AuditCaptureFailed = true;
+    }
+  };
+  // XDIC_F16IR28_CONTROLLED_COMBINED_END
+
   const f16r15Enabled =
     process.env.VERCEL_ENV === 'preview' &&
     /^[a-f0-9]{32}$/i.test(f16r15ProbeId) &&
@@ -1288,7 +1339,7 @@ const isSentenceSearch =
       '나는 책을 읽어요',
       '그 지원자는 오늘 심사를 받아야 해요',
       'The applicant is required to be screened today.'
-    ].includes(cleanQuery) || f16r26Mode !== 'off' || f16r27Mode !== 'off');
+    ].includes(cleanQuery) || f16r26Mode !== 'off' || f16r27Mode !== 'off' || f16r28Mode !== 'off');
 
   const f16r15Started = f16r15Enabled ? Date.now() : 0;
 
@@ -2308,6 +2359,7 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
             }
         }));
         
+        if (f16r28Mode !== 'off') f16r28Capture(xdic223Stage, qStr, res);
         if (f16r15Enabled) {
           f16r15Direct.push({
             keyword: qStr,
@@ -2823,6 +2875,14 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
 // Per-request queue: keep existing SQL, candidates, order and Promise.all intact.
 let xdic290jiTail: Promise<void> = Promise.resolve();
 // XDIC_KO290_JI_SERIAL_STATE_END
+// XDIC_F16IR28_KEYWORD_COHORT: refuse partial or unexpected keyword cohorts.
+if (f16r28Mode !== 'off') {
+  const actual = relatedSearchKeywords.map(keyword =>
+    keyword.replace(/[,.()\[\]:"']/g, '').trim()).sort();
+  const expected = [...(f16r28ExpectedKeywords[cleanQuery] || [])].sort();
+  f16r28KeywordCohortMatch = actual.length === expected.length &&
+    expected.length > 0 && actual.every((keyword, index) => keyword === expected[index]);
+}
 relatedSearchKeywords.forEach((keyword) => {
   const cleanK = keyword
     .replace(/[,.()\[\]:"']/g, '')
@@ -2832,13 +2892,18 @@ relatedSearchKeywords.forEach((keyword) => {
     return;
   }
 
-  // Fixed Preview pilot only; never start combined on an exact-first hit.
+  // Fixed Preview pilot or explicit R28-B; never start combined on an exact-first hit.
   const f16r23Shared =
     process.env.NODE_ENV === 'production' &&
     process.env.VERCEL_ENV === 'preview' &&
     isSentenceSearch && !twoProSentenceExactFastHitV1 &&
-    cleanQuery === 'The applicant is required to be screened today.' &&
-    ['applicant', 'required', 'screened', 'today'].includes(cleanK)
+    (
+      (cleanQuery === 'The applicant is required to be screened today.' &&
+       ['applicant', 'required', 'screened', 'today'].includes(cleanK)) ||
+      (f16r28Mode === 'b' && f16r28KeywordCohortMatch === true &&
+       /^[A-Za-z]{3,64}$/.test(cleanK) &&
+       (f16r28ExpectedKeywords[cleanQuery] || []).includes(cleanK))
+    )
       ? f16r24RunCombined(cleanK)
       : undefined;
 
@@ -3112,6 +3177,7 @@ relatedSearchKeywords.forEach((keyword) => {
         });
       }
       // XDIC_DEPLOY04B2G7R3_TRACE_END
+      if (f16r28Mode !== 'off') f16r28Capture('related', cleanK, [{ data, error }]);
       if (f16r15Enabled) {
         f16r15Related.push({
           keyword: cleanK,
@@ -3525,7 +3591,7 @@ relatedSearchKeywords.forEach((keyword) => {
           cleanQuery,
           rankingSearchKeywordsV6,
           flexStr,
-          isSplitModeActive, f16r27Mode === 'b'
+          isSplitModeActive, f16r28StableTie
         );
       xdic253Capture('ko260-rotate-main-after', cleanQuery, results);
       // XDIC_KO290_AG_OUTPUT_BEGIN: deterministic input order comparison; never renders.
@@ -3929,7 +3995,7 @@ if (isDbCorePhraseProbeCandidateV4) {
               ? twoProCoreSearchKeywordsV6
               : allSearchKeywords,
             flexStr,
-            !!bestSplit, f16r27Mode === 'b'
+            !!bestSplit, f16r28StableTie
           );
         xdic253Capture('ko260-rotate-contiguous-after', cleanQuery, results);
         // XDIC_KO260_ROTATE_CONTIGUOUS_END
@@ -4336,7 +4402,7 @@ if (isDbCorePhraseProbeCandidateV4) {
                 ? twoProCoreSearchKeywordsV6
                 : allSearchKeywords,
               flexStr,
-              !!bestSplit, f16r27Mode === 'b'
+              !!bestSplit, f16r28StableTie
             );
           xdic253Capture('ko260-rotate-semantic-family-after', cleanQuery, results);
           // XDIC_KO260_ROTATE_SEMANTIC_FAMILY_END
@@ -5016,7 +5082,7 @@ if (isDbCorePhraseProbeCandidateV4) {
           ? twoProCoreSearchKeywordsV6
           : allSearchKeywords,
         flexStr,
-        !!bestSplit, f16r27Mode === 'b'
+        !!bestSplit, f16r28StableTie
       );
     xdic253Capture('ko260-rotate-exact-and-after', cleanQuery, results);
     // XDIC_KO260_ROTATE_EXACT_AND_END
@@ -5711,7 +5777,7 @@ const relaxedBoundaryRegexV51 =
           ? twoProCoreSearchKeywordsV6
           : allSearchKeywords,
         flexStr,
-        !!bestSplit, f16r27Mode === 'b'
+        !!bestSplit, f16r28StableTie
       );
     xdic253Capture('ko260-rotate-relaxed-after', cleanQuery, results);
     // XDIC_KO260_ROTATE_RELAXED_END
@@ -5759,16 +5825,24 @@ if (isSentenceSearch) {
 
   // XDIC_F16IR27_PRESELECT_AUDIT: same candidate-set fingerprint in A/B.
   // Read-only, no SQL, no result changes; a logging failure cannot affect search.
-  if (f16r27Mode !== 'off') {
+  if (f16r27Mode !== 'off' || f16r28Mode !== 'off') {
     try {
       const { createHash } = await import('node:crypto');
       const ids = results.map((row: any) => String(row?.id ?? '')).sort();
       f16r27CandidateCount = ids.length;
       f16r27CandidateSetSha256 = createHash('sha256')
         .update(JSON.stringify(ids), 'utf8').digest('hex');
+      if (f16r28Mode !== 'off') {
+        f16r28CandidateContentSha256 = createHash('sha256').update(JSON.stringify(
+          results.map(row => JSON.stringify(f16r28RawRow(row))).sort()), 'utf8').digest('hex');
+        f16r28CandidateRankSha256 = createHash('sha256').update(JSON.stringify(
+          results.map(row => JSON.stringify(f16r28RankRow(row))).sort()), 'utf8').digest('hex');
+      }
     } catch {
       f16r27CandidateCount = null;
       f16r27CandidateSetSha256 = null;
+      f16r28CandidateContentSha256 = null;
+      f16r28CandidateRankSha256 = null;
     }
   }
   const currentSelected =
@@ -7449,6 +7523,14 @@ if (isSentenceSearch) {
             observedResultIds: f16r15Ids
           } : {}),
 
+          ...(f16r28Mode !== 'off' ? {
+            f16r28Mode,
+            f16r28KeywordCohortMatch,
+            f16r28CandidateCount: f16r27CandidateCount,
+            f16r28CandidateSetSha256: f16r27CandidateSetSha256,
+            observedResultIds: f16r15Ids
+          } : {}),
+
           duplicateIds:
             f16r15Ids.length -
             new Set(f16r15Ids).size,
@@ -7465,6 +7547,34 @@ if (isSentenceSearch) {
     }
   }
   // XDIC_F16IR15_TELEMETRY_END
+
+  // XDIC_F16IR28_EVIDENCE: separate, bounded diagnostic-only content fingerprints.
+  if (f16r28Mode !== 'off') {
+    try {
+      const { createHash } = await import('node:crypto');
+      const digest = (value: unknown) => createHash('sha256')
+        .update(JSON.stringify(value), 'utf8').digest('hex');
+      console.info('[XDIC F16IR28 PARITY]', JSON.stringify({
+        probeId: f16r15ProbeId, query: cleanQuery, mode: f16r28Mode,
+        keywordCohortMatch: f16r28KeywordCohortMatch,
+        captureFailed: f16r28AuditCaptureFailed,
+        batches: f16r28Batches.map(batch => ({
+          stage: batch.stage, keyword: batch.keyword,
+          branchHashes: batch.rows.map(rows => rows === null ? null : digest(rows))
+        })),
+        candidateCount: f16r27CandidateCount,
+        candidateIdSha256: f16r27CandidateSetSha256,
+        candidateContentSha256: f16r28CandidateContentSha256,
+        candidateRankSha256: f16r28CandidateRankSha256,
+        finalOrderedContentSha256: digest(results.map(row => f16r28RawRow(row))),
+        finalOrderedRankSha256: digest(results.map(row => f16r28RankRow(row))),
+        diagnosticOnly: true
+      }));
+    } catch {
+      // Never change search behavior on a diagnostic failure.
+    }
+  }
+
   // XDIC_KO290_IE_FINAL_RENDER_AUDIT_BEGIN
   // Diagnostics only: fixed CORE sentence, dev-only, explicit HK/HS matching tokens.
   // Records the final props at the render boundary; never changes results or SQL.
