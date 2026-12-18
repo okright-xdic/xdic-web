@@ -1229,10 +1229,31 @@ const isSentenceSearch =
     (searchParams as { f16diag?: string }).f16diag || ''
   );
 
+  // XDIC_F16IR26_CONTROLLED_AB_BEGIN
+  // Fixed diagnostic cohort only. Ordinary searches and the R25 pilot stay unchanged.
+  const f16r26EligibleQuery = [
+    'I plan to go',
+    'I want to go home.',
+    'The applicant is required to be screened tomorrow.',
+    'She is likely to arrive tomorrow.'
+  ].includes(cleanQuery);
+  const f16r26Token = /^f16a26f0([ab])[a-f0-9]{23}$/i.exec(f16r15ProbeId);
+  const f16r26Mode =
+    process.env.NODE_ENV === 'production' &&
+    process.env.VERCEL_ENV === 'preview' &&
+    isSentenceSearch && f16r26EligibleQuery &&
+    /^[A-Za-z]+(?: [A-Za-z]+){2,}\.?$/.test(cleanQuery) &&
+    cleanQuery.length <= 128 &&
+    !String((searchParams as { app?: string }).app || '') &&
+    f16r26Token
+      ? f16r26Token[1].toLowerCase()
+      : 'off';
+  // XDIC_F16IR26_CONTROLLED_AB_END
+
   const f16r15Enabled =
     process.env.VERCEL_ENV === 'preview' &&
     /^[a-f0-9]{32}$/i.test(f16r15ProbeId) &&
-    [
+    ([
       'digital',
       'effort',
       'geometric unbalance',
@@ -1241,7 +1262,7 @@ const isSentenceSearch =
       '나는 책을 읽어요',
       '그 지원자는 오늘 심사를 받아야 해요',
       'The applicant is required to be screened today.'
-    ].includes(cleanQuery);
+    ].includes(cleanQuery) || f16r26Mode !== 'off');
 
   const f16r15Started = f16r15Enabled ? Date.now() : 0;
 
@@ -2338,8 +2359,13 @@ if (isStableEnglishSingleWord && !isSentenceSearch && isExactPriority && qStr ==
       if (process.env.NODE_ENV === 'production' &&
           process.env.VERCEL_ENV === 'preview' &&
           isSentenceSearch && f16r25ExactMissConfirmed &&
-          cleanQuery === 'The applicant is required to be screened today.' &&
-          safeExactQuery === 'The applicant is required to be screened today') {
+          (
+            (cleanQuery === 'The applicant is required to be screened today.' &&
+             safeExactQuery === 'The applicant is required to be screened today') ||
+            (f16r26Mode === 'b' &&
+             safeExactQuery === cleanQuery.replace(/\.$/, '') &&
+             /^[A-Za-z]+(?: [A-Za-z]+){2,}$/.test(safeExactQuery))
+          )) {
         promises.push((async () => {
           const f16r25Started = f16r15Enabled ? Date.now() : 0;
           let f16r25Status = 'invalid';
@@ -7372,6 +7398,10 @@ if (isSentenceSearch) {
           relatedEvents: f16r15Related,
 
           observedResultCount: results.length,
+          ...(f16r26Mode !== 'off' ? {
+            f16r26Mode,
+            observedResultIds: f16r15Ids
+          } : {}),
 
           duplicateIds:
             f16r15Ids.length -
