@@ -1277,8 +1277,8 @@ const isSentenceSearch =
   // XDIC_F16IR27_CONTROLLED_TIE_END
 
   // XDIC_F16IR28_CONTROLLED_COMBINED_BEGIN
-  // A and B share R27 stable ordering and R26-off retrieval. Only B may use combined v2.
-  const f16r28Token = /^f16a28b0([ab])[a-f0-9]{23}$/i.exec(f16r15ProbeId);
+  // R29: inherited parity capture; only the new explicit Preview token is eligible.
+  const f16r28Token = /^f16a29b0([ab])[a-f0-9]{23}$/i.exec(f16r15ProbeId);
   const f16r28Mode =
     process.env.NODE_ENV === 'production' &&
     process.env.VERCEL_ENV === 'preview' &&
@@ -1297,6 +1297,17 @@ const isSentenceSearch =
     'She is likely to arrive tomorrow.': ['likely', 'arrive', 'tomorrow']
   };
   let f16r28KeywordCohortMatch: boolean | null = null;
+  // R29 reviewed DB function definition (R29-A1), not a live schema assertion.
+  const f16r29ReviewedContractMd5 = '6b45a7156fabff94baf18069ca97c0f0';
+  const f16r29ContractKeywords = ['applicant', 'required', 'screened', 'today'];
+  let f16r29ContractRejections = 0;
+  const f16r29CanCombine = (keyword: string, exactFastHit: boolean): boolean =>
+    process.env.NODE_ENV === 'production' &&
+    process.env.VERCEL_ENV === 'preview' &&
+    f16r28Mode === 'b' && f16r28KeywordCohortMatch === true &&
+    isSentenceSearch && !exactFastHit &&
+    cleanQuery === 'The applicant is required to be screened tomorrow.' &&
+    f16r29ContractKeywords.includes(keyword) && keyword === 'screened';
   let f16r28AuditCaptureFailed = false;
   let f16r28CandidateContentSha256: string | null = null;
   let f16r28CandidateRankSha256: string | null = null;
@@ -2215,6 +2226,7 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
     type F16R23Outcome =
       | { kind: 'ok'; original: any[][]; related: any[] }
       | { kind: 'missing' }
+      | { kind: 'rejected'; error: F16R23Error }
       | { kind: 'failed'; error: F16R23Error };
 
     const f16r23Error = (err: any): F16R23Error => ({
@@ -2251,6 +2263,12 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
     };
 
     const f16r23FetchCombined = async (keyword: string): Promise<F16R23Outcome> => {
+      // Defense in depth: even an unintended call cannot reach the RPC.
+      if (!f16r29CanCombine(keyword, twoProSentenceExactFastHitV1)) {
+        return { kind: 'failed', error: f16r23Error({
+          code: 'XDIC_R29_GUARD', message: 'Combined v2 route blocked by R29 contract gate'
+        }) };
+      }
       const started = Date.now();
       let outcome: F16R23Outcome;
       try {
@@ -2258,9 +2276,16 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
           'xdic_search_sentence_combined_v2', { p_keyword: keyword }
         );
         if (error) {
-          outcome = error.code === 'PGRST202'
-            ? { kind: 'missing' }
-            : { kind: 'failed', error: f16r23Error(error) };
+          if (error.code === 'PGRST202') {
+            outcome = { kind: 'missing' };
+          } else if (error.code === '22023' &&
+            error.message === 'Unsupported combined v2 pilot keyword') {
+            // Verified pre-query rejection only. No retry of the combined RPC.
+            f16r29ContractRejections++;
+            outcome = { kind: 'rejected', error: f16r23Error(error) };
+          } else {
+            outcome = { kind: 'failed', error: f16r23Error(error) };
+          }
         } else if (!f16r23ValidPayload(data)) {
           outcome = { kind: 'failed', error: f16r23Error({
             code: 'XDIC_COMBINED_V2_INVALID', message: 'Invalid combined v2 payload'
@@ -2274,7 +2299,7 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
       console.info('[XDIC F16IR23 COMBINED V2]', JSON.stringify({
         probeId: f16r15ProbeId, keyword, elapsedMs: Date.now() - started,
         status: outcome.kind,
-        errorCode: outcome.kind === 'failed' ? outcome.error.code :
+        errorCode: outcome.kind === 'failed' || outcome.kind === 'rejected' ? outcome.error.code :
           outcome.kind === 'missing' ? 'PGRST202' : null,
         originalRows: outcome.kind === 'ok' ? outcome.original.map(rows => rows.length) : null,
         relatedRows: outcome.kind === 'ok' ? outcome.related.length : null,
@@ -2328,7 +2353,7 @@ const r35SupplementTasks = new Map<number, () => Promise<any>>();
           f16r15Enabled ? Date.now() : 0;
         const xdic223Stage = xdicPerfTimesV1.primary === undefined ? 'primary' : 'fallback';
         const f16r23Outcome = f16r23Shared ? await f16r23Shared : null;
-        const f16r23Handled = f16r23Outcome !== null && f16r23Outcome.kind !== 'missing';
+        const f16r23Handled = f16r23Outcome !== null && f16r23Outcome.kind !== 'missing' && f16r23Outcome.kind !== 'rejected';
         const res = f16r23Outcome?.kind === 'ok'
           ? f16r23Outcome.original.map(data => ({ data, error: null }))
           : f16r23Outcome?.kind === 'failed'
@@ -2892,18 +2917,9 @@ relatedSearchKeywords.forEach((keyword) => {
     return;
   }
 
-  // Fixed Preview pilot or explicit R28-B; never start combined on an exact-first hit.
+  // R29: no old automatic pilot, no unsupported or timeout-observed combined keywords.
   const f16r23Shared =
-    process.env.NODE_ENV === 'production' &&
-    process.env.VERCEL_ENV === 'preview' &&
-    isSentenceSearch && !twoProSentenceExactFastHitV1 &&
-    (
-      (cleanQuery === 'The applicant is required to be screened today.' &&
-       ['applicant', 'required', 'screened', 'today'].includes(cleanK)) ||
-      (f16r28Mode === 'b' && f16r28KeywordCohortMatch === true &&
-       /^[A-Za-z]{3,64}$/.test(cleanK) &&
-       (f16r28ExpectedKeywords[cleanQuery] || []).includes(cleanK))
-    )
+    f16r29CanCombine(cleanK, twoProSentenceExactFastHitV1)
       ? f16r24RunCombined(cleanK)
       : undefined;
 
@@ -3096,7 +3112,10 @@ relatedSearchKeywords.forEach((keyword) => {
             d04RelatedRoute = 'combined_v2_error';
             return { data: null, error: combined.error };
           }
-          // PGRST202 only: use the original related RPC/legacy route.
+          if (combined.kind === 'rejected') {
+            d04RelatedRoute = 'rpc_after_combined_pilot_rejection';
+          }
+          // PGRST202 or exact verified pre-query rejection: original related route once.
         }
 
         const d04UseRelatedV2 =
@@ -7524,10 +7543,11 @@ if (isSentenceSearch) {
           } : {}),
 
           ...(f16r28Mode !== 'off' ? {
-            f16r28Mode,
-            f16r28KeywordCohortMatch,
-            f16r28CandidateCount: f16r27CandidateCount,
-            f16r28CandidateSetSha256: f16r27CandidateSetSha256,
+            f16r29Mode: f16r28Mode,
+            f16r29KeywordCohortMatch: f16r28KeywordCohortMatch,
+            f16r29CandidateCount: f16r27CandidateCount,
+            f16r29CandidateSetSha256: f16r27CandidateSetSha256,
+            f16r29ContractRejections,
             observedResultIds: f16r15Ids
           } : {}),
 
@@ -7554,8 +7574,10 @@ if (isSentenceSearch) {
       const { createHash } = await import('node:crypto');
       const digest = (value: unknown) => createHash('sha256')
         .update(JSON.stringify(value), 'utf8').digest('hex');
-      console.info('[XDIC F16IR28 PARITY]', JSON.stringify({
+      console.info('[XDIC F16IR29 PARITY]', JSON.stringify({
         probeId: f16r15ProbeId, query: cleanQuery, mode: f16r28Mode,
+        reviewedContractMd5: f16r29ReviewedContractMd5,
+        contractRejections: f16r29ContractRejections,
         keywordCohortMatch: f16r28KeywordCohortMatch,
         captureFailed: f16r28AuditCaptureFailed,
         batches: f16r28Batches.map(batch => ({
